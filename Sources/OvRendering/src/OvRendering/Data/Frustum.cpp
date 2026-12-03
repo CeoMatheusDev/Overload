@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #include "OvRendering/Data/Frustum.h"
+#include "OvRendering/Internal/FrustumC.h"
 
 // We create an enum of the sides so we don't have to call each side 0 or 1.
 // This way it makes it more understandable and readable when dealing with frustum sides.
@@ -214,41 +215,7 @@ bool OvRendering::Data::Frustum::SphereInFrustum(float x, float y, float z, floa
 
 bool OvRendering::Data::Frustum::CubeInFrustum(float x, float y, float z, float size) const
 {
-	// This test is a bit more work, but not too much more complicated.
-	// Basically, what is going on is, that we are given the center of the cube,
-	// and half the length.  Think of it like a radius.  Then we checking each point
-	// in the cube and seeing if it is inside the frustum.  If a point is found in front
-	// of a side, then we skip to the next side.  If we get to a plane that does NOT have
-	// a point in front of it, then it will return false.
-
-	// *Note* - This will sometimes say that a cube is inside the frustum when it isn't.
-	// This happens when all the corners of the bounding box are not behind any one plane.
-	// This is rare and shouldn't effect the overall rendering speed.
-
-	for (int i = 0; i < 6; i++)
-	{
-		if (m_frustum[i][A] * (x - size) + m_frustum[i][B] * (y - size) + m_frustum[i][C] * (z - size) + m_frustum[i][D] > 0)
-			continue;
-		if (m_frustum[i][A] * (x + size) + m_frustum[i][B] * (y - size) + m_frustum[i][C] * (z - size) + m_frustum[i][D] > 0)
-			continue;
-		if (m_frustum[i][A] * (x - size) + m_frustum[i][B] * (y + size) + m_frustum[i][C] * (z - size) + m_frustum[i][D] > 0)
-			continue;
-		if (m_frustum[i][A] * (x + size) + m_frustum[i][B] * (y + size) + m_frustum[i][C] * (z - size) + m_frustum[i][D] > 0)
-			continue;
-		if (m_frustum[i][A] * (x - size) + m_frustum[i][B] * (y - size) + m_frustum[i][C] * (z + size) + m_frustum[i][D] > 0)
-			continue;
-		if (m_frustum[i][A] * (x + size) + m_frustum[i][B] * (y - size) + m_frustum[i][C] * (z + size) + m_frustum[i][D] > 0)
-			continue;
-		if (m_frustum[i][A] * (x - size) + m_frustum[i][B] * (y + size) + m_frustum[i][C] * (z + size) + m_frustum[i][D] > 0)
-			continue;
-		if (m_frustum[i][A] * (x + size) + m_frustum[i][B] * (y + size) + m_frustum[i][C] * (z + size) + m_frustum[i][D] > 0)
-			continue;
-
-		// If we get here, it isn't in the frustum
-		return false;
-	}
-
-	return true;
+	return ov_frustum_cube(m_frustum, x, y, z, size);
 }
 
 bool OvRendering::Data::Frustum::BoundingSphereInFrustum(const OvRendering::Geometry::BoundingSphere& p_boundingSphere, const OvMaths::FTransform& p_transform) const

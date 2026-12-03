@@ -2,6 +2,8 @@
 
 On Linux, from the repository root:
 
+- `Tests/Regression/run-frustum-c.sh` compiles the frustum kernels as strict C17 and compares cube classification to the prior algorithm, including boundaries, non-finite values and randomized planes. The scene integration test checks the C++ wrapper.
+- `Tests/Regression/run-frustum-benchmark.sh` checks the C++ wrapper against the old C++ implementation near boundaries, then compares their performance on mixed inputs. Results vary with compiler and hardware and are not whole-engine frame-rate measurements. The engine currently has no internal callers of the cube test; its normal mesh culling uses bounding spheres.
 - `Tests/Regression/run-component-benchmark.sh` compares the old and new lookup loops on an isolated eight-component fixture; results depend on compiler, hardware, and workload and do not represent whole-engine performance.
 - `Tests/Regression/run-event.sh` checks event dispatch, listener mutation, nesting, exceptions and copying. Events are single-threaded; callbacks run in registration order, and listeners added during dispatch are deferred until the next invocation (including nested invocations).
 - `Tests/Regression/run-utilities.sh` checks file-type round trips, size units, and POSIX shell argument quoting.

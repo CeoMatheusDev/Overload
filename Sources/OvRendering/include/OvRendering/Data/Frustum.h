@@ -47,11 +47,13 @@ namespace OvRendering::Data
 		bool SphereInFrustum(float p_x, float p_y, float p_z, float p_radius) const;
 
 		/**
-		* Returns true if the given cube is in frustum
+		* Conservatively tests a cube against the frustum planes. A false result
+		* means the cube is outside; true may include false positives near edges.
+		* A cube exactly touching a plane from the outside is classified outside.
 		* @param p_x
 		* @param p_y
 		* @param p_z
-		* @param p_size
+		* @param p_size Half the cube's side length
 		*/
 		bool CubeInFrustum(float p_x, float p_y, float p_z, float p_size) const;
 

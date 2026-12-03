@@ -163,6 +163,7 @@ OvRendering_sources = files(
   '../Sources/OvRendering/src/OvRendering/Data/Describable.cpp',
   '../Sources/OvRendering/src/OvRendering/Data/FeatureSet.cpp',
   '../Sources/OvRendering/src/OvRendering/Data/Frustum.cpp',
+  '../Sources/OvRendering/src/OvRendering/Data/FrustumC.c',
   '../Sources/OvRendering/src/OvRendering/Data/Image.cpp',
   '../Sources/OvRendering/src/OvRendering/Data/Material.cpp',
   '../Sources/OvRendering/src/OvRendering/Data/PipelineState.cpp',

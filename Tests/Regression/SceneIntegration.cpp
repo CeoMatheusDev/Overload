@@ -6,6 +6,7 @@
 #include <OvCore/SceneSystem/Scene.h>
 #include <OvCore/Scripting/ScriptEngine.h>
 #include <OvPhysics/Core/PhysicsEngine.h>
+#include <OvRendering/Data/Frustum.h>
 
 #include <cassert>
 #include <chrono>
@@ -47,6 +48,14 @@ void WriteWave(const std::filesystem::path& path, unsigned frames)
 
 int main()
 {
+    OvRendering::Data::Frustum frustum;
+    frustum.CalculateFrustum(OvMaths::FMatrix4::Identity);
+    assert(frustum.PointInFrustum(0, 0, 0));
+    assert(!frustum.PointInFrustum(1, 0, 0));
+    assert(frustum.SphereInFrustum(1.5f, 0, 0, 1));
+    assert(!frustum.SphereInFrustum(2, 0, 0, 1));
+    assert(frustum.CubeInFrustum(1.5f, 0, 0, 1));
+    assert(!frustum.CubeInFrustum(2, 0, 0, 1));
     namespace fs = std::filesystem;
     const auto temp = fs::temp_directory_path() / ("overload scene test " +
         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
