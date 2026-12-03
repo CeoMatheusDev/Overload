@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <sstream>
 #endif
 
 #include "OvWindowing/Dialogs/FileDialog.h"

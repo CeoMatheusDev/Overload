@@ -124,7 +124,7 @@ OvEditor::Core::Context::Context(const std::filesystem::path& p_projectFolder) :
 
 	if (!std::filesystem::exists(OvEditor::Utils::FileSystem::kLayoutFilePath))
 	{
-		const auto defaultLayoutPath = std::filesystem::current_path() / "Config" / "layout.ini";
+		const auto defaultLayoutPath = std::filesystem::current_path() / "Config" / "layout-v2.ini";
 		uiManager->ResetLayout(defaultLayoutPath.string());
 	}
 

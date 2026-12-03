@@ -10,7 +10,7 @@ meson compile -C "%ROOT%\Build\meson-%LOWER%"
 if errorlevel 1 exit /b 1
 meson install -C "%ROOT%\Build\meson-%LOWER%" --no-rebuild
 if errorlevel 1 exit /b 1
-if not exist "%ROOT%\Build\%CONFIG%\Config\layout.ini" copy /y "%ROOT%\Build\%CONFIG%\Config\layout.default.ini" "%ROOT%\Build\%CONFIG%\Config\layout.ini" >nul
+if not exist "%ROOT%\Build\%CONFIG%\Config\layout-v2.ini" copy /y "%ROOT%\Build\%CONFIG%\Config\layout.default.ini" "%ROOT%\Build\%CONFIG%\Config\layout-v2.ini" >nul
 if errorlevel 1 exit /b 1
 for %%E in (Debug Release Publish) do if exist "%ROOT%\Build\%%E\OvEditor.exe" (
   for %%G in (Debug Release Publish) do if exist "%ROOT%\Build\%%G\Builder\%%G\OvGame.exe" if not "%%E"=="%%G" (

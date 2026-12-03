@@ -910,7 +910,7 @@ void OvEditor::Core::EditorActions::ResetLayout()
 {
 	DelayAction([this]() {
 		m_context.uiManager->ResetLayout(
-			(std::filesystem::current_path() / "Config" / "layout.ini").string()
+			(std::filesystem::current_path() / "Config" / "layout-v2.ini").string()
 		);
 	});
 }

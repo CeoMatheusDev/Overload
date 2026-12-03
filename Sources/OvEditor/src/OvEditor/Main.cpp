@@ -4,6 +4,7 @@
 * @licence: MIT
 */
 
+#include <exception>
 #include <filesystem>
 
 #include <OvEditor/Core/Application.h>
@@ -62,13 +63,20 @@ namespace
 
 		std::unique_ptr<OvEditor::Core::Application> app;
 
+		const auto listenerId = OvWindowing::Context::Device::ErrorEvent += errorEvent;
 		try
 		{
-			auto listenerId = OvWindowing::Context::Device::ErrorEvent += errorEvent;
 			app = std::make_unique<OvEditor::Core::Application>(projectPath);
-			OvWindowing::Context::Device::ErrorEvent -= listenerId;
 		}
-		catch (...) {}
+		catch (const std::exception& error)
+		{
+			OVLOG_ERROR(error.what());
+		}
+		catch (...)
+		{
+			OVLOG_ERROR("Failed to initialize the editor");
+		}
+		OvWindowing::Context::Device::ErrorEvent -= listenerId;
 
 		if (app)
 		{
@@ -98,11 +106,19 @@ int main(int argc, char** argv)
 	if (argc < 2)
 	{
 		// No project file given as argument ==> Open the ProjectHub
-		OvEditor::Core::ProjectHub hub;
-
-		if (auto result = hub.Run())
+		try
 		{
-			projectPath = result->projectPath;
+			OvEditor::Core::ProjectHub hub;
+
+			if (auto result = hub.Run())
+			{
+				projectPath = result->projectPath;
+			}
+		}
+		catch (const std::exception& error)
+		{
+			OVLOG_ERROR(error.what());
+			return EXIT_FAILURE;
 		}
 	}
 	else

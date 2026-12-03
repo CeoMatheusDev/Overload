@@ -15,7 +15,8 @@ namespace OvEditor::Utils::FileSystem
 {
 	const std::filesystem::path kAppdataPath = OvTools::Utils::SystemCalls::GetPathToAppdata();
 	const std::filesystem::path kEditorDataPath = kAppdataPath / "OverloadTech" / "OvEditor";
-	const std::filesystem::path kLayoutFilePath = kEditorDataPath / "layout.ini";
+	// Version the layout because stable panel IDs are incompatible with legacy numeric IDs.
+	const std::filesystem::path kLayoutFilePath = kEditorDataPath / "layout-v2.ini";
 	const std::filesystem::path kSettingsFilePath = kEditorDataPath / "settings.ini";
 	const std::filesystem::path kProjectRegistryFilePath = kEditorDataPath / "projects.ini";
 }

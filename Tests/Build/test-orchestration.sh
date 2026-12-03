@@ -36,14 +36,14 @@ MOCK
 chmod +x "$tmp/bin/meson"
 PATH="$tmp/bin:$PATH"; export PATH
 "$tmp/repo/Scripts/Linux/Build.sh" Debug
-printf 'custom' > "$tmp/repo/Build/Debug/Config/layout.ini"
+printf 'custom' > "$tmp/repo/Build/Debug/Config/layout-v2.ini"
 "$tmp/repo/Scripts/Linux/MakeReleaseBuild.sh" --no-open
 for editor in Debug Release Publish; do
   for game in Debug Release Publish; do
     test "$(cat "$tmp/repo/Build/$editor/Builder/$game/OvGame")" = "game $game"
   done
 done
-test "$(cat "$tmp/repo/Build/Debug/Config/layout.ini")" = custom
+test "$(cat "$tmp/repo/Build/Debug/Config/layout-v2.ini")" = custom
 archive="$tmp/repo/Releases/Overload-1.0-linux_x64.tar.gz"
 tar -tzf "$archive" > "$tmp/contents"
 grep -q '^Overload-1.0-linux_x64/Builder/Debug/OvGame$' "$tmp/contents"

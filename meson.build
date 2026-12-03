@@ -77,7 +77,11 @@ vendor_libs += static_library('assimp', assimp_sources, include_directories: inc
 sdk_libs = []
 foreach name : ['OvAudio', 'OvCore', 'OvDebug', 'OvMaths', 'OvPhysics', 'OvRendering', 'OvTools', 'OvUI', 'OvWindowing']
   sources = get_variable(name + '_sources')
-  sdk_libs += static_library(name, sources, include_directories: inc)
+  sdk_inc = [inc]
+  if name == 'OvPhysics'
+    sdk_inc += include_directories('Dependencies/bullet3')
+  endif
+  sdk_libs += static_library(name, sources, include_directories: sdk_inc)
 endforeach
 editor_sources = OvEditor_sources
 game_sources = OvGame_sources

@@ -35,6 +35,9 @@ namespace OvUI::Panels
 		*/
 		const std::string& GetPanelID() const;
 
+		// Set a stable suffix before the panel is first drawn.
+		void SetPanelID(const std::string& p_id) { m_panelID = "##" + p_id; }
+
 	protected:
 		virtual void _Draw_Impl() = 0;
 

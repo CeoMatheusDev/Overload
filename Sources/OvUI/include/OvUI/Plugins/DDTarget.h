@@ -108,6 +108,6 @@ namespace OvUI::Plugins
 		bool showYellowRect = true;
 
 	private:
-		bool m_isHovered;
+		bool m_isHovered = false;
 	};
 }

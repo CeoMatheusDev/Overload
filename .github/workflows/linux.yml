@@ -27,6 +27,19 @@ jobs:
         run: sh Tests/Build/test-install.sh
       - name: Test build orchestration
         run: sh Tests/Build/test-orchestration.sh
+      - name: Regression tests
+        if: matrix.configuration == 'Debug'
+        env:
+          CC: clang
+          CXX: clang++
+          JOBS: 2
+        run: |
+          Tests/Regression/run-utilities.sh
+          Tests/Regression/run-file-dialog.sh
+          Tests/Regression/run-lua.sh
+          Tests/Regression/run-physics.sh
+          Tests/Regression/run-project-management.sh
+          Tests/Regression/run-ui-state.sh
       - name: Build and stage
         env:
           CC: clang

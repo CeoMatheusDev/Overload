@@ -28,16 +28,22 @@ namespace
 
 	std::optional<std::filesystem::path> _FindProjectFileInDirectory(const std::filesystem::path& p_path)
 	{
-		for (const auto& entry : std::filesystem::directory_iterator(p_path))
+		std::error_code error;
+		std::filesystem::directory_iterator it(p_path, error);
+		const std::filesystem::directory_iterator end;
+		while (!error && it != end)
 		{
-			if (entry.is_regular_file() && entry.path().extension() == ".ovproject")
+			std::error_code entryError;
+			if (it->path().extension() == ".ovproject" && it->is_regular_file(entryError))
 			{
-				return entry.path();
+				return it->path();
 			}
+			it.increment(error);
 		}
 
 		return std::nullopt;
 	}
+
 }
 
 namespace OvEditor::Utils::ProjectManagement
@@ -151,42 +157,48 @@ namespace OvEditor::Utils::ProjectManagement
 
 	bool IsValidProjectDirectory(const std::filesystem::path& p_path)
 	{
-		const auto directory = _FormatPath(p_path);
+		if (p_path.empty())
+			return false;
 
-		return
-			std::filesystem::exists(directory) &&
-			_FindProjectFileInDirectory(directory) != std::nullopt;
+		std::error_code error;
+		return std::filesystem::is_directory(p_path, error) && !error &&
+			_FindProjectFileInDirectory(p_path).has_value();
 	}
 
 	bool CreateProject(const std::filesystem::path& p_projectPath)
 	{
-		const auto projectPath = _FormatPath(p_projectPath);
+		if (p_projectPath.empty())
+			return false;
 
-		if (!std::filesystem::exists(p_projectPath))
+		std::error_code error;
+		auto projectPath = std::filesystem::absolute(p_projectPath, error);
+		if (error)
+			return false;
+		// A folder selected by a file dialog may have a trailing separator.
+		if (projectPath.filename().empty())
+			projectPath = projectPath.parent_path();
+		if (projectPath.filename().empty() || !std::filesystem::create_directory(projectPath, error) || error)
+			return false;
+
+		const auto assetsPath = projectPath / "Assets";
+		if (!std::filesystem::create_directory(assetsPath, error) || error)
 		{
-			if (!std::filesystem::create_directory(p_projectPath))
-			{
-				return false;
-			}
-
-			if (!std::filesystem::create_directory(p_projectPath / "Assets"))
-			{
-				return false;
-			}
-
-			const auto projectFile = p_projectPath / std::format("{}.ovproject", p_projectPath.stem().string());
-
-			std::ofstream{ projectFile };
-
-			if (!std::filesystem::exists(projectFile))
-			{
-				return false;
-			}
-
-			return true;
+			std::filesystem::remove(projectPath, error); // Only remove the empty directory we created.
+			return false;
 		}
 
-		return false;
+		const auto projectFile = projectPath / (projectPath.stem().string() + ".ovproject");
+		std::ofstream file(projectFile);
+		file.close();
+		if (!file)
+		{
+			std::filesystem::remove(projectFile, error);
+			std::filesystem::remove(assetsPath, error);
+			std::filesystem::remove(projectPath, error);
+			return false;
+		}
+
+		return true;
 	}
 
 	void OpenProject(const std::filesystem::path& p_projectPath)
@@ -208,7 +220,7 @@ namespace OvEditor::Utils::ProjectManagement
 
 		if (projectFile)
 		{
-			OvEditor::Core::Application app(projectFile.value());
+			OvEditor::Core::Application app(p_projectPath);
 			app.Run();
 		}
 		else

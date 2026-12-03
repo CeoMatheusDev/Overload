@@ -6,6 +6,7 @@
 
 #include <OvCore/ECS/Components/CMaterialRenderer.h>
 
+#include <OvEditor/Utils/PickingCoordinates.h>
 #include <OvEditor/Rendering/DebugSceneRenderer.h>
 #include <OvEditor/Rendering/PickingRenderPass.h>
 #include <OvEditor/Core/EditorActions.h>
@@ -257,6 +258,10 @@ void OvEditor::Panels::SceneView::HandleActorPicking()
 OvEditor::Rendering::PickingRenderPass::PickingResult OvEditor::Panels::SceneView::GetPickingResult()
 {
 	const auto mousePosition = GetMousePosition();
+	const auto [width, height] = GetSafeSize();
+	const auto pixel = OvEditor::Utils::PickingCoordinates(mousePosition.x, mousePosition.y, width, height);
+	if (!pixel)
+		return std::nullopt;
 
 	auto& scene = *GetScene();
 
@@ -264,8 +269,8 @@ OvEditor::Rendering::PickingRenderPass::PickingResult OvEditor::Panels::SceneVie
 
 	return actorPickingFeature.ReadbackPickingResult(
 		scene,
-		static_cast<uint32_t>(mousePosition.x),
-		static_cast<uint32_t>(GetSafeSize().second - mousePosition.y)
+		pixel->first,
+		pixel->second
 	);
 }
 

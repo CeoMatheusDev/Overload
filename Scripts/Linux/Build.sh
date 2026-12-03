@@ -11,8 +11,8 @@ esac
 meson compile -C "$root/Build/meson-$lower"
 meson install -C "$root/Build/meson-$lower" --no-rebuild
 # Do not overwrite an editor's customized layout.
-if [ ! -f "$root/Build/$config/Config/layout.ini" ]; then
-  cp "$root/Build/$config/Config/layout.default.ini" "$root/Build/$config/Config/layout.ini"
+if [ ! -f "$root/Build/$config/Config/layout-v2.ini" ]; then
+  cp "$root/Build/$config/Config/layout.default.ini" "$root/Build/$config/Config/layout-v2.ini"
 fi
 # Refresh every staged editor with every available game configuration.
 for editor in Debug Release Publish; do
