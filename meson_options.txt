@@ -1,1 +1,3 @@
 option('publish', type: 'boolean', value: false, description: 'Disable Tracy instrumentation for distribution builds')
+option('integration_tests', type: 'boolean', value: false, description: 'Build engine integration tests (Debug only)')
+option('graphics_tests', type: 'boolean', value: false, description: 'Build OpenGL integration test (requires a display and OpenGL 4.5)')

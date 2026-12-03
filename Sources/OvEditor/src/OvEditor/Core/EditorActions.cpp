@@ -1517,7 +1517,7 @@ bool OvEditor::Core::EditorActions::ImportAsset(const std::string& p_initialDest
 	std::string textureFormats = "*.png;*.jpeg;*.jpg;*.tga;*.hdr;";
 	std::string shaderFormats = "*.ovfx;";
 	std::string shaderPartFormats = "*.ovfxh;";
-	std::string soundFormats = "*.mp3;*.ogg;*.wav;";
+	std::string soundFormats = "*.mp3;*.ogg;*.wav;*.flac;";
 	std::string scriptFormats = "*.lua;";
 
 	OpenFileDialog selectAssetDialog("Select an asset to import");
@@ -1526,7 +1526,7 @@ bool OvEditor::Core::EditorActions::ImportAsset(const std::string& p_initialDest
 	selectAssetDialog.AddFileType("Texture (.png, .jpeg, .jpg, .tga, .hdr)", textureFormats);
 	selectAssetDialog.AddFileType("Shader (.ovfx)", shaderFormats);
 	selectAssetDialog.AddFileType("Shader Parts (.ovfxh)", shaderPartFormats);
-	selectAssetDialog.AddFileType("Sound (.mp3, .ogg, .wav)", soundFormats);
+	selectAssetDialog.AddFileType("Sound (.mp3, .ogg, .wav, .flac)", soundFormats);
 	selectAssetDialog.AddFileType("Script (.lua)", scriptFormats);
 	selectAssetDialog.Show();
 
@@ -1602,7 +1602,7 @@ bool OvEditor::Core::EditorActions::ImportAssetAtLocation(const std::string& p_d
 	std::string textureFormats = "*.png;*.jpeg;*.jpg;*.tga;*.hdr;";
 	std::string shaderFormats = "*.ovfx;";
 	std::string shaderPartFormats = "*.ovfxh;";
-	std::string soundFormats = "*.mp3;*.ogg;*.wav;";
+	std::string soundFormats = "*.mp3;*.ogg;*.wav;*.flac;";
 	std::string scriptFormats = "*.lua;";
 
 	OpenFileDialog selectAssetDialog("Select an asset to import");
@@ -1611,7 +1611,7 @@ bool OvEditor::Core::EditorActions::ImportAssetAtLocation(const std::string& p_d
 	selectAssetDialog.AddFileType("Texture (.png, .jpeg, .jpg, .tga, .hdr)", textureFormats);
 	selectAssetDialog.AddFileType("Shader (.ovfx)", shaderFormats);
 	selectAssetDialog.AddFileType("Shader Parts (.ovfxh)", shaderPartFormats);
-	selectAssetDialog.AddFileType("Sound (.mp3, .ogg, .wav)", soundFormats);
+	selectAssetDialog.AddFileType("Sound (.mp3, .ogg, .wav, .flac)", soundFormats);
 	selectAssetDialog.AddFileType("Script (.lua)", scriptFormats);
 	selectAssetDialog.Show();
 

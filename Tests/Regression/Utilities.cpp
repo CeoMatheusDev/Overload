@@ -17,6 +17,9 @@ int main()
 		T::SOUND, T::SCENE, T::PREFAB, T::SCRIPT, T::FONT, T::UNKNOWN})
 		assert(PathParser::StringToFileType(PathParser::FileTypeToString(type)) == type);
 
+	assert(PathParser::GetFileType("tone.flac") == T::SOUND);
+	assert(PathParser::GetFileType("tone.FLAC") == T::SOUND);
+
 	for (auto [bytes, unit] : {std::pair{0.0f, U::BYTE}, {999.0f, U::BYTE},
 		{1000.0f, U::BYTE}, {1023.0f, U::BYTE}, {1024.0f, U::KILO_BYTE},
 		{1048576.0f, U::MEGA_BYTE}, {-1024.0f, U::KILO_BYTE}, {0.5f, U::BYTE}})

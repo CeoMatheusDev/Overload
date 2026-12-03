@@ -170,6 +170,7 @@ namespace OvAudio::Entities
 		static OvTools::Eventing::Event<AudioSource&> DestroyedEvent;
 
 	private:
+		friend class Core::AudioEngine;
 		Core::AudioEngine& m_engine;
 		OvTools::Utils::ReferenceOrValue<OvMaths::FTransform> m_transform;
 		std::shared_ptr<Data::SoundInstance> m_instance;

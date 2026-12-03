@@ -11,14 +11,19 @@
 OvAudio::Resources::Sound* OvAudio::Resources::Loaders::SoundLoader::Create(const std::string& p_filepath)
 {
 	std::unique_ptr<SoLoud::Wav> wav = std::make_unique<SoLoud::Wav>();
-	wav->load(p_filepath.c_str());
+	if (wav->load(p_filepath.c_str()) != SoLoud::SO_NO_ERROR)
+		return nullptr;
 	return new Sound(p_filepath, std::move(wav));
 }
 
-void OvAudio::Resources::Loaders::SoundLoader::Reload(Sound& p_sound, const std::string& p_path)
+bool OvAudio::Resources::Loaders::SoundLoader::Reload(Sound& p_sound, const std::string& p_path)
 {
-	*const_cast<std::string*>(&p_sound.path) = p_path;
-	p_sound.audioData->load(p_path.c_str());
+	auto wav = std::make_unique<SoLoud::Wav>();
+	if (wav->load(p_path.c_str()) != SoLoud::SO_NO_ERROR)
+		return false;
+	p_sound.audioData = std::move(wav);
+	p_sound.path = p_path;
+	return true;
 }
 
 bool OvAudio::Resources::Loaders::SoundLoader::Destroy(Sound*& p_soundInstance)

@@ -34,7 +34,7 @@ namespace
 	}
 }
 
-OvAudio::Data::SoundInstance::SoundInstance(SoLoud::Soloud& p_backend, SoundHandle p_handle, bool p_spatial) :
+OvAudio::Data::SoundInstance::SoundInstance(const std::shared_ptr<SoLoud::Soloud>& p_backend, SoundHandle p_handle, bool p_spatial) :
 	m_backend(p_backend),
 	m_handle(p_handle),
 	m_spatial(p_spatial)
@@ -43,28 +43,32 @@ OvAudio::Data::SoundInstance::SoundInstance(SoLoud::Soloud& p_backend, SoundHand
 
 void OvAudio::Data::SoundInstance::SetVolume(float p_volume)
 {
-	Validate();
-	m_backend.setVolume(m_handle, p_volume);
+	auto backend = LockBackend();
+	if (!backend) return;
+	backend->setVolume(m_handle, p_volume);
 }
 
 void OvAudio::Data::SoundInstance::SetLooped(bool p_looped)
 {
-	Validate();
-	m_backend.setLooping(m_handle, p_looped);
+	auto backend = LockBackend();
+	if (!backend) return;
+	backend->setLooping(m_handle, p_looped);
 }
 
 void OvAudio::Data::SoundInstance::SetPitch(float p_pitch)
 {
-	Validate();
-	m_backend.setRelativePlaySpeed(m_handle, p_pitch);
+	auto backend = LockBackend();
+	if (!backend) return;
+	backend->setRelativePlaySpeed(m_handle, p_pitch);
 }
 
 void OvAudio::Data::SoundInstance::SetPan(float p_pan)
 {
 	if (!m_spatial)
 	{
-		Validate();
-		m_backend.setPan(m_handle, p_pan);
+		auto backend = LockBackend();
+		if (!backend) return;
+		backend->setPan(m_handle, p_pan);
 	}
 }
 
@@ -74,8 +78,9 @@ void OvAudio::Data::SoundInstance::SetAttenuationModel(OvAudio::Settings::EAtten
 
 	if (m_spatial)
 	{
-		Validate();
-		m_backend.set3dSourceAttenuation(
+		auto backend = LockBackend();
+		if (!backend) return;
+		backend->set3dSourceAttenuation(
 			m_handle,
 			GetAttenuationModelValue(p_model),
 			p_factor
@@ -92,8 +97,9 @@ void OvAudio::Data::SoundInstance::SetAttenuationThreshold(float p_distance)
 
 	if (m_spatial)
 	{
-		Validate();
-		m_backend.set3dSourceMinMaxDistance(m_handle, p_distance, kMaxDistance);
+		auto backend = LockBackend();
+		if (!backend) return;
+		backend->set3dSourceMinMaxDistance(m_handle, p_distance, kMaxDistance);
 	}
 }
 
@@ -104,8 +110,9 @@ void OvAudio::Data::SoundInstance::SetSpatialParameters(
 {
 	if (m_spatial)
 	{
-		Validate();
-		m_backend.set3dSourceParameters(
+		auto backend = LockBackend();
+		if (!backend) return;
+		backend->set3dSourceParameters(
 			m_handle,
 			p_position.x, p_position.y, p_position.z,
 			p_velocity.x, p_velocity.y, p_velocity.z);
@@ -114,32 +121,36 @@ void OvAudio::Data::SoundInstance::SetSpatialParameters(
 
 void OvAudio::Data::SoundInstance::Play()
 {
-	Validate();
-	m_backend.setPause(m_handle, false);
+	auto backend = LockBackend();
+	if (!backend) return;
+	backend->setPause(m_handle, false);
 }
 
 void OvAudio::Data::SoundInstance::Pause()
 {
-	Validate();
-	m_backend.setPause(m_handle, true);
+	auto backend = LockBackend();
+	if (!backend) return;
+	backend->setPause(m_handle, true);
 }
 
 void OvAudio::Data::SoundInstance::Stop()
 {
-	Validate();
-	m_backend.stop(m_handle);
-	m_backend.destroyVoiceGroup(m_handle);
+	auto backend = LockBackend();
+	if (!backend) return;
+	backend->stop(m_handle);
+	backend->destroyVoiceGroup(m_handle);
 }
 
 bool OvAudio::Data::SoundInstance::IsValid() const
 {
-	return m_backend.isValidVoiceHandle(m_handle);
+	auto backend = m_backend.lock();
+	return backend && backend->isValidVoiceHandle(m_handle);
 }
 
 bool OvAudio::Data::SoundInstance::IsPaused() const
 {
-	Validate();
-	return m_backend.getPause(m_handle);
+	auto backend = LockBackend();
+	return backend && backend->getPause(m_handle);
 }
 
 bool OvAudio::Data::SoundInstance::IsSpatial() const
@@ -152,7 +163,8 @@ OvAudio::Data::SoundHandle OvAudio::Data::SoundInstance::GetHandle() const
 	return m_handle;
 }
 
-void OvAudio::Data::SoundInstance::Validate() const
+std::shared_ptr<SoLoud::Soloud> OvAudio::Data::SoundInstance::LockBackend() const
 {
-	OVASSERT(IsValid(), "Sound instance is not valid");
+	auto backend = m_backend.lock();
+	return backend && backend->isValidVoiceHandle(m_handle) ? backend : nullptr;
 }

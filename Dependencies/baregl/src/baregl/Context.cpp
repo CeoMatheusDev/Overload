@@ -8,6 +8,7 @@
 
 #include <concepts>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 #include <baregl/debug/Assert.h>
@@ -284,16 +285,15 @@ namespace baregl
 	{
 		BAREGL_ASSERT(g_contextCount == 0, "A context already exists. BareGL currently only supports a single context.");
 
-		++g_contextCount;
-
 		const int error = gladLoadGL();
 
 		if (error == 0)
 		{
 			BAREGL_LOG_ERROR("GLAD failed to initialize");
-			return;
+			throw std::runtime_error("Unable to initialize OpenGL function loading");
 		}
 
+		++g_contextCount;
 		BAREGL_LOG_INFO("OpenGL context initialized.");
 
 		if (p_desc.debug)
@@ -326,6 +326,15 @@ namespace baregl
 		{
 			glClear(clearMask);
 		}
+	}
+
+	void Context::ReadPixels(
+		uint32_t p_x, uint32_t p_y, uint32_t p_width, uint32_t p_height,
+		types::EPixelDataFormat p_format, types::EPixelDataType p_type, void* p_data)
+	{
+		BAREGL_ASSERT(p_width > 0 && p_height > 0, "Invalid read size");
+		glReadPixels(p_x, p_y, p_width, p_height,
+			utils::EnumToValue<GLenum>(p_format), utils::EnumToValue<GLenum>(p_type), p_data);
 	}
 
 	void Context::DrawElements(types::EPrimitiveMode p_primitiveMode, uint32_t p_indexCount)

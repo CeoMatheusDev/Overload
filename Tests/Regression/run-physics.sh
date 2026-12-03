@@ -5,38 +5,19 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/overload-physics.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 export OVERLOAD_TEST_ROOT="$root" OVERLOAD_TEST_TMP="$tmp"
-python3 - <<'PY'
-import glob
-import os
-from pathlib import Path
-
-root = Path(os.environ['OVERLOAD_TEST_ROOT'])
-tmp = Path(os.environ['OVERLOAD_TEST_TMP'])
-# Make paths with spaces need escaping in the generated file.
-def escape(path):
-    return str(path).replace(' ', '\\ ')
-sources = []
-for directory in ('Dependencies/bullet3/bullet/BulletCollision',
-                  'Dependencies/bullet3/bullet/BulletDynamics',
-                  'Dependencies/bullet3/bullet/LinearMath',
-                  'Sources/OvPhysics/src', 'Sources/OvMaths/src'):
-    sources.extend(sorted((root / directory).rglob('*.cpp')))
-sources.append(root / 'Tests/Regression/Physics.cpp')
-includes = ('Dependencies/bullet3', 'Dependencies/bullet3/bullet',
-            'Sources/OvPhysics/include', 'Sources/OvMaths/include',
-            'Sources/OvDebug/include', 'Sources/OvTools/include')
-with (tmp / 'Makefile').open('w') as makefile:
-    makefile.write('CXXFLAGS=-std=c++20 -O0 -ffunction-sections -fdata-sections ' +
-                   ' '.join('-I' + escape(root / path) for path in includes) + '\n')
-    makefile.write('all: ' + escape(tmp / 'test') + '\n')
-    objects = []
-    for index, source in enumerate(sources):
-        obj = tmp / (str(index) + '.o')
-        objects.append(obj)
-        makefile.write(escape(obj) + ': ' + escape(source) + '\n\t$(CXX) $(CXXFLAGS) -c "$<" -o "$@"\n')
-    makefile.write(escape(tmp / 'test') + ': ' + ' '.join(map(escape, objects)) +
-                   '\n\t$(CXX) -Wl,--gc-sections $^ -o "$@"\n')
-PY
-make -s -j "${JOBS:-2}" -f "$tmp/Makefile" CXX="${CXX:-c++}"
+find "$root/Dependencies/bullet3/bullet/BulletCollision" \
+     "$root/Dependencies/bullet3/bullet/BulletDynamics" \
+     "$root/Dependencies/bullet3/bullet/LinearMath" \
+     "$root/Sources/OvPhysics/src" "$root/Sources/OvMaths/src" \
+     "$root/Tests/Regression/Physics.cpp" -name '*.cpp' -print0 |
+  xargs -0 -n 1 -P "${JOBS:-2}" sh -c '
+    output=$(mktemp "$OVERLOAD_TEST_TMP/obj.XXXXXX.o")
+    "${CXX:-c++}" -std=c++20 -O0 -ffunction-sections -fdata-sections \
+      -I "$OVERLOAD_TEST_ROOT/Dependencies/bullet3" -I "$OVERLOAD_TEST_ROOT/Dependencies/bullet3/bullet" \
+      -I "$OVERLOAD_TEST_ROOT/Sources/OvPhysics/include" -I "$OVERLOAD_TEST_ROOT/Sources/OvMaths/include" \
+      -I "$OVERLOAD_TEST_ROOT/Sources/OvDebug/include" -I "$OVERLOAD_TEST_ROOT/Sources/OvTools/include" \
+      -c "$1" -o "$output"
+  ' sh
+"${CXX:-c++}" -Wl,--gc-sections "$tmp"/*.o -o "$tmp/test"
 "$tmp/test"
 printf '%s\n' 'Physics regression tests passed.'

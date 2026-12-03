@@ -34,6 +34,8 @@ const OvMaths::FTransform& OvAudio::Entities::AudioSource::GetTransform()
 
 void OvAudio::Entities::AudioSource::ApplySourceSettingsToTrackedSound()
 {
+	if (!HasSound())
+		return;
 	m_instance->SetVolume(m_volume);
 	m_instance->SetPan(m_pan);
 	m_instance->SetLooped(m_looped);
@@ -109,8 +111,7 @@ void OvAudio::Entities::AudioSource::SetPitch(float p_pitch)
 
 bool OvAudio::Entities::AudioSource::IsPaused() const
 {
-	OVASSERT(HasSound(), "Cannot check if the sound is paused if no sound is currently being tracked");
-	return m_instance->IsPaused();
+	return HasSound() && m_instance->IsPaused();
 }
 
 std::weak_ptr<OvAudio::Data::SoundInstance> OvAudio::Entities::AudioSource::GetSoundInstance() const
@@ -185,6 +186,7 @@ void OvAudio::Entities::AudioSource::Play(const Resources::Sound& p_sound)
 		m_instance->SetLooped(m_looped);
 		m_instance->SetPitch(m_pitch);
 		m_instance->Play();
+		m_engine.OnSourcePlaybackStarted(*this);
 	}
 }
 
@@ -193,6 +195,7 @@ void OvAudio::Entities::AudioSource::Resume()
 	if (HasSound())
 	{
 		m_instance->Play();
+		m_engine.OnSourcePlaybackStarted(*this);
 	}
 }
 
@@ -201,6 +204,7 @@ void OvAudio::Entities::AudioSource::Pause()
 	if (HasSound())
 	{
 		m_instance->Pause();
+		m_engine.OnSourcePaused(*this);
 	}
 }
 

@@ -30,7 +30,7 @@ namespace OvAudio::Resources
 		virtual ~Sound() = default;
 
 	public:
-		const std::string path;
+		std::string path;
 		std::unique_ptr<SoLoud::Wav> audioData;
 	};
 }

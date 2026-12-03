@@ -23,8 +23,7 @@ namespace OvCore::Scripting
 	private:
 		struct Entry
 		{
-			std::filesystem::file_time_type modified;
-			std::uintmax_t size;
+			std::string contents;
 			sol::protected_function chunk;
 		};
 		std::unordered_map<std::string, Entry> m_entries;

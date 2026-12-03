@@ -4,6 +4,10 @@
 * @licence: MIT
 */
 
+#include <cstdlib>
+#include <exception>
+
+#include <OvDebug/Logger.h>
 #include <OvGame/Core/Application.h>
 #include <OvRendering/Utils/Defines.h>
 #include <OvTools/Profiling/TracyAllocators.h>
@@ -22,8 +26,15 @@ int main()
 	#endif
 #endif
 {
-	OvGame::Core::Application app;
-	app.Run();
-
-	return EXIT_SUCCESS;
+	try
+	{
+		OvGame::Core::Application app;
+		app.Run();
+		return EXIT_SUCCESS;
+	}
+	catch (const std::exception& error)
+	{
+		OVLOG_ERROR(error.what());
+		return EXIT_FAILURE;
+	}
 }

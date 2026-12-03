@@ -158,3 +158,7 @@ If you'd like to contribute, please refer to our [contribution guildelines](http
 ![intel-sponza](https://github.com/user-attachments/assets/325fb0b5-54fc-4110-9011-5a51edcebf72)
 ![intel-sponza-2](https://github.com/user-attachments/assets/87acd196-09aa-4399-af71-f7ac6d1ee34f)
 ![intel-sponza-3](https://github.com/user-attachments/assets/28a8c112-d723-4e02-b790-a0b023dbc5c6)
+
+## Lua security
+
+Lua project scripts have access to the standard libraries, including filesystem, operating system, debugging, and module-loading functions. They are not sandboxed; only open and run projects and scripts you trust. `require` searches the project Assets directory before the default Lua module paths.

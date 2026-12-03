@@ -84,12 +84,14 @@ namespace
 			"  \"runtime.builtin\": {{\n"
 			"    \"basic\": \"enable\",\n"
 			"    \"math\": \"enable\",\n"
-			"    \"string\": \"disable\",\n"
-			"    \"table\": \"disable\",\n"
-			"    \"io\": \"disable\",\n"
-			"    \"os\": \"disable\",\n"
-			"    \"package\": \"disable\",\n"
-			"    \"coroutine\": \"disable\"\n"
+			"    \"string\": \"enable\",\n"
+			"    \"table\": \"enable\",\n"
+			"    \"io\": \"enable\",\n"
+			"    \"os\": \"enable\",\n"
+			"    \"package\": \"enable\",\n"
+			"    \"coroutine\": \"enable\",\n"
+			"    \"debug\": \"enable\",\n"
+			"    \"utf8\": \"enable\"\n"
 			"  }}\n"
 			"}}\n",
 			OvCore::Scripting::EscapeJsonString(absolutePath.generic_string()),
@@ -320,7 +322,16 @@ void OvCore::Scripting::LuaScriptEngine::CreateContext()
 
 	m_context.luaState = std::make_unique<sol::state>();
 	m_context.scriptCache = std::make_shared<LuaScriptCache>();
-	m_context.luaState->open_libraries(sol::lib::base, sol::lib::math);
+	// Project scripts are trusted code, not a sandbox. Provide the standard Lua
+	// libraries so modules, coroutines, strings, and file I/O work normally.
+	m_context.luaState->open_libraries(sol::lib::base, sol::lib::package, sol::lib::coroutine,
+		sol::lib::string, sol::lib::os, sol::lib::math, sol::lib::table,
+		sol::lib::debug, sol::lib::io, sol::lib::utf8);
+	const auto assets = std::filesystem::absolute(m_context.projectAssetsPath);
+	sol::table package = (*m_context.luaState)["package"];
+	const std::string defaultPath = package["path"];
+	package["path"] = (assets / "?.lua").generic_string() + ";" +
+		(assets / "?" / "init.lua").generic_string() + ";" + defaultPath;
 
 	BindLuaActor(*m_context.luaState);
 	BindLuaComponents(*m_context.luaState);

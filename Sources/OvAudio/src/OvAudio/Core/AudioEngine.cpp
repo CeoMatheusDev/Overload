@@ -15,12 +15,13 @@
 #include <OvDebug/Assertion.h>
 #include <OvDebug/Logger.h>
 
-OvAudio::Core::AudioEngine::AudioEngine()
+OvAudio::Core::AudioEngine::AudioEngine(Backend p_backend)
 {
-	m_backend = std::make_unique<SoLoud::Soloud>();
+	m_backend = std::make_shared<SoLoud::Soloud>();
 
 	// If initialization failed
-	if (m_backend->init() != SoLoud::SOLOUD_ERRORS::SO_NO_ERROR)
+	if (m_backend->init(SoLoud::Soloud::CLIP_ROUNDOFF,
+		p_backend == Backend::Offline ? SoLoud::Soloud::NULLDRIVER : SoLoud::Soloud::AUTO) != SoLoud::SOLOUD_ERRORS::SO_NO_ERROR)
 	{
 		OVLOG_ERROR("Failed to initialize the audio engine. Playback requests will be ignored.");
 		m_backend.reset();
@@ -107,6 +108,8 @@ void OvAudio::Core::AudioEngine::Update()
 
 void OvAudio::Core::AudioEngine::Suspend()
 {
+	if (m_suspended)
+		return;
 	for (auto& audioSourceRef : m_audioSources)
 	{
 		auto& source = audioSourceRef.get();
@@ -122,7 +125,10 @@ void OvAudio::Core::AudioEngine::Suspend()
 
 void OvAudio::Core::AudioEngine::Unsuspend()
 {
-	for (auto& audioSourceRef : m_audioSources)
+	if (!m_suspended)
+		return;
+	m_suspended = false;
+	for (auto& audioSourceRef : m_suspendedAudioSources)
 	{
 		auto& source = audioSourceRef.get();
 		if (source.HasSound() && source.IsPaused())
@@ -132,7 +138,6 @@ void OvAudio::Core::AudioEngine::Unsuspend()
 	}
 
 	m_suspendedAudioSources.clear();
-	m_suspended = false;
 }
 
 bool OvAudio::Core::AudioEngine::IsSuspended() const
@@ -155,8 +160,11 @@ std::shared_ptr<OvAudio::Data::SoundInstance> OvAudio::Core::AudioEngine::Play2D
 		p_startPaused
 	);
 
+	if (!m_backend->isValidVoiceHandle(handle))
+		return {};
+
 	return std::make_shared<Data::SoundInstance>(
-		*m_backend,
+		m_backend,
 		handle,
 		false
 	);
@@ -184,8 +192,11 @@ std::shared_ptr<OvAudio::Data::SoundInstance> OvAudio::Core::AudioEngine::Play3D
 		p_startPaused
 	);
 
+	if (!m_backend->isValidVoiceHandle(handle))
+		return {};
+
 	return std::make_shared<Data::SoundInstance>(
-		*m_backend,
+		m_backend,
 		handle,
 		true
 	);
@@ -210,9 +221,29 @@ SoLoud::Soloud& OvAudio::Core::AudioEngine::GetBackend() const
 	return *m_backend;
 }
 
+void OvAudio::Core::AudioEngine::OnSourcePlaybackStarted(OvAudio::Entities::AudioSource& p_audioSource)
+{
+	if (!m_suspended || !p_audioSource.HasSound())
+		return;
+	p_audioSource.Pause();
+	const auto found = std::find_if(m_suspendedAudioSources.begin(), m_suspendedAudioSources.end(),
+		[&p_audioSource](auto source) { return &source.get() == &p_audioSource; });
+	if (found == m_suspendedAudioSources.end())
+		m_suspendedAudioSources.push_back(std::ref(p_audioSource));
+}
+
+void OvAudio::Core::AudioEngine::OnSourcePaused(OvAudio::Entities::AudioSource& p_audioSource)
+{
+	if (!m_suspended)
+		return;
+	std::erase_if(m_suspendedAudioSources,
+		[&p_audioSource](auto source) { return &source.get() == &p_audioSource; });
+}
+
 void OvAudio::Core::AudioEngine::Consider(OvAudio::Entities::AudioSource & p_audioSource)
 {
-	m_audioSources.push_back(std::ref(p_audioSource));
+	if (&p_audioSource.m_engine == this)
+		m_audioSources.push_back(std::ref(p_audioSource));
 }
 
 void OvAudio::Core::AudioEngine::Consider(OvAudio::Entities::AudioListener & p_audioListener)

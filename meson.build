@@ -65,7 +65,7 @@ vendor_libs += static_library('freetype', freetype_sources, include_directories:
 vendor_libs += static_library('glfw', glfw_files, include_directories: inc, c_args: glfw_defines, dependencies: platform_deps)
 vendor_libs += static_library('imgui', imgui_sources, include_directories: inc, cpp_args: '-DIMGUI_ENABLE_FREETYPE')
 vendor_libs += static_library('lua', lua_sources, include_directories: inc, c_args: windows ? [] : ['-DLUA_USE_LINUX'])
-vendor_libs += static_library('soloud', soloud_sources, include_directories: inc, c_args: '-DWITH_MINIAUDIO', cpp_args: '-DWITH_MINIAUDIO')
+vendor_libs += static_library('soloud', soloud_sources, include_directories: inc, c_args: ['-DWITH_MINIAUDIO', '-DWITH_NULL'], cpp_args: ['-DWITH_MINIAUDIO', '-DWITH_NULL'])
 vendor_libs += static_library('tinyxml2', tinyxml2_sources, include_directories: inc)
 vendor_libs += static_library('tracy', tracy_sources, include_directories: inc)
 assimp_args = assimp_defines + ['-DRAPIDJSON_HAS_STDSTRING=1']
@@ -108,4 +108,20 @@ install_subdir('Resources/Editor', install_dir: 'Data')
 install_data('Sources/OvEditor/layout.ini', install_dir: 'Config', rename: 'layout.default.ini')
 if windows
   install_data('Tools/tracy-profiler.exe', install_dir: 'Tools')
+endif
+
+if get_option('integration_tests')
+  if get_option('buildtype') != 'debug'
+    error('Integration tests require a Debug build so assertions remain enabled')
+  endif
+  scene_test = executable('scene-integration-test', 'Tests/Regression/SceneIntegration.cpp', kwargs: exe_options)
+  test('scene-lua-physics', scene_test, timeout: 120)
+endif
+
+if get_option('graphics_tests')
+  if get_option('buildtype') != 'debug'
+    error('Graphics tests require a Debug build so assertions remain enabled')
+  endif
+  graphics_test = executable('graphics-integration-test', 'Tests/Regression/GraphicsIntegration.cpp', kwargs: exe_options)
+  test('graphics-render', graphics_test, suite: 'graphics', timeout: 120)
 endif

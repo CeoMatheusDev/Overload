@@ -18,6 +18,8 @@ namespace OvCore::ResourceManagement
 	class SoundManager : public AResourceManager<OvAudio::Resources::Sound>
 	{
 	public:
+		using AResourceManager<OvAudio::Resources::Sound>::ReloadResource;
+
 		/**
 		* Create the resource identified by the given path
 		* @param p_path

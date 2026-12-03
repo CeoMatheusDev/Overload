@@ -28,9 +28,11 @@ namespace OvAudio::Core
 	{
 	public:
 		/**
-		* Constructor of the AudioEngine
+		* Device uses the system output. Offline provides a manual mixer without
+		* audio hardware; it does not automatically produce audible sound.
 		*/
-		AudioEngine();
+		enum class Backend { Device, Offline };
+		explicit AudioEngine(Backend p_backend = Backend::Device);
 
 		/**
 		* Destructor of the AudioEngine
@@ -104,6 +106,9 @@ namespace OvAudio::Core
 		SoLoud::Soloud& GetBackend() const;
 
 	private:
+		friend class Entities::AudioSource;
+		void OnSourcePlaybackStarted(Entities::AudioSource& p_audioSource);
+		void OnSourcePaused(Entities::AudioSource& p_audioSource);
 		void Consider(Entities::AudioSource& p_audioSource);
 		void Consider(Entities::AudioListener& p_audioListener);
 
@@ -121,6 +126,6 @@ namespace OvAudio::Core
 		std::optional<OvTools::Eventing::ListenerID> m_audioListenerCreatedListenerID;
 		std::optional<OvTools::Eventing::ListenerID> m_audioListenerDestroyedListenerID;
 
-		std::unique_ptr<SoLoud::Soloud> m_backend;
+		std::shared_ptr<SoLoud::Soloud> m_backend;
 	};
 }

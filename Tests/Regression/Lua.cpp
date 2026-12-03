@@ -184,6 +184,12 @@ int main(int argc, char** argv)
 	std::filesystem::last_write_time(path, beforeEdit + std::chrono::seconds(2));
 	auto sameSize = cache.Load(lua, path.string(), error);
 	assert(sameSize.valid() && sameSize["value"].get<int>() == 8);
+	// Even equal-length edits with an unchanged timestamp must invalidate the cache.
+	const auto fixedTime = std::filesystem::last_write_time(path);
+	Write(path, "return { value = 9, update = function(self) self.value = self.value + 1 end }");
+	std::filesystem::last_write_time(path, fixedTime);
+	auto sameMetadata = cache.Load(lua, path.string(), error);
+	assert(sameMetadata.valid() && sameMetadata["value"].get<int>() == 9);
 	Write(path, "return { value = 98765 }");
 	auto changed = cache.Load(lua, path.string(), error);
 	assert(changed.valid() && changed["value"].get<int>() == 98765);

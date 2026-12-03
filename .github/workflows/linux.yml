@@ -21,7 +21,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang pkg-config libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev
+          sudo apt-get install -y clang pkg-config libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev xvfb xauth
           python -m pip install meson==1.12.1 ninja==1.13.2
       - name: Test Meson install layout
         run: sh Tests/Build/test-install.sh
@@ -37,6 +37,7 @@ jobs:
           Tests/Regression/run-utilities.sh
           Tests/Regression/run-file-dialog.sh
           Tests/Regression/run-lua.sh
+          Tests/Regression/run-audio.sh
           Tests/Regression/run-physics.sh
           Tests/Regression/run-project-management.sh
           Tests/Regression/run-ui-state.sh
@@ -45,3 +46,15 @@ jobs:
           CC: clang
           CXX: clang++
         run: ./Scripts/Linux/Build.sh ${{ matrix.configuration }}
+      - name: Scene, Lua and physics integration
+        if: matrix.configuration == 'Debug'
+        run: |
+          meson configure Build/meson-debug -Dintegration_tests=true
+          meson compile -C Build/meson-debug scene-integration-test
+          meson test -C Build/meson-debug --print-errorlogs
+      - name: OpenGL graphics integration
+        if: matrix.configuration == 'Debug'
+        run: |
+          meson configure Build/meson-debug -Dgraphics_tests=true
+          meson compile -C Build/meson-debug graphics-integration-test
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a meson test -C Build/meson-debug --suite graphics --print-errorlogs

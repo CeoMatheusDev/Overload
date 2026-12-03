@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include <OvAudio/Data/SoundHandle.h>
 #include <OvAudio/Settings/EAttenuationModel.h>
 #include <OvMaths/FVector3.h>
@@ -27,7 +29,7 @@ namespace OvAudio::Data
 		* @param p_spatial
 		*/
 		SoundInstance(
-			SoLoud::Soloud& p_backend,
+			const std::shared_ptr<SoLoud::Soloud>& p_backend,
 			SoundHandle p_handle,
 			bool p_spatial
 		);
@@ -115,10 +117,10 @@ namespace OvAudio::Data
 		SoundHandle GetHandle() const;
 
 	private:
-		void Validate() const;
+		std::shared_ptr<SoLoud::Soloud> LockBackend() const;
 
 	private:
-		SoLoud::Soloud& m_backend;
+		std::weak_ptr<SoLoud::Soloud> m_backend;
 		SoundHandle m_handle;
 		bool m_spatial;
 	};
