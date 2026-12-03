@@ -34,7 +34,7 @@ namespace OvTools::Utils
         SizeConverter() = delete;
 
         /**
-        * Converts the given size to the optimal unit to avoid large numbers (Ex: 1000B will returns 1KB)
+        * Converts the given size to the optimal unit to avoid large numbers (Ex: 1024B returns 1KB)
         * @param p_value
         * @param p_unit
         */

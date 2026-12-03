@@ -5,6 +5,8 @@
 */
 
 #include <OvCore/Scripting/Lua/LuaScriptEngine.h>
+#include <OvCore/Scripting/Lua/LuaScriptCache.h>
+#include <OvCore/Scripting/Lua/LuaProjectConfig.h>
 
 #include <filesystem>
 #include <format>
@@ -28,20 +30,22 @@ void BindLuaProfiler(sol::state& p_state);
 namespace
 {
 	template<typename... Args>
-	void ExecuteLuaFunction(OvCore::ECS::Components::Behaviour& p_behaviour, const std::string& p_functionName, Args&& ...p_args)
+	void ExecuteLuaFunction(OvCore::ECS::Components::Behaviour& p_behaviour, const char* p_functionName, Args&& ...p_args)
 	{
 		auto context = p_behaviour.GetScript();
 
-		OVASSERT(context.has_value(), "The given context is null");
-		OVASSERT(context->IsValid(), "The given context is invalid");
+		// Failed scripts are already reported at load time. In particular, the
+		// standalone game may encounter them without the editor's IsOk check.
+		if (!context || !context->IsValid()) return;
 
 		const sol::table& table = *static_cast<OvCore::Scripting::LuaScript&>(context.value()).GetContext().table;
 
 		try
 		{
-			if (table[p_functionName].valid())
+			sol::object callback = table[p_functionName];
+			if (callback.valid())
 			{
-				sol::protected_function pfr = table[p_functionName];
+				sol::protected_function pfr = callback;
 				auto pfrResult = pfr.call(table, std::forward<Args>(p_args)...);
 				if (!pfrResult.valid())
 				{
@@ -56,35 +60,11 @@ namespace
 		}
 	}
 
-	sol::table LoadScript(sol::state& p_luaState, const std::string& p_scriptName)
+	bool RegisterBehaviour(OvCore::Scripting::LuaScriptEngineContext& p_context, OvCore::ECS::Components::Behaviour& p_behaviour, const std::string& p_scriptName)
 	{
-		using namespace OvCore::Scripting;
-
-		const auto result = p_luaState.safe_script_file(p_scriptName, &sol::script_pass_on_error);
-
-		if (!result.valid())
-		{
-			sol::error err = result;
-			OVLOG_ERROR(err.what());
-			return {};
-		}
-		else
-		{
-			if (result.return_count() == 1 && result[0].is<sol::table>())
-			{
-				return result[0];
-			}
-			else
-			{
-				OVLOG_ERROR("'" + p_scriptName + "' missing return expression");
-				return {};
-			}
-		}
-	}
-
-	bool RegisterBehaviour(sol::state& p_luaState, OvCore::ECS::Components::Behaviour& p_behaviour, const std::string& p_scriptName)
-	{
-		auto table = LoadScript(p_luaState, p_scriptName);
+		std::string error;
+		auto table = p_context.scriptCache->Load(*p_context.luaState, p_scriptName, error);
+		if (!error.empty()) OVLOG_ERROR(error);
 
 		p_behaviour.SetScript(std::make_unique<OvCore::Scripting::LuaScript>(table));
 
@@ -120,7 +100,7 @@ namespace
 			"    \"coroutine\": \"disable\"\n"
 			"  }}\n"
 			"}}\n",
-			absolutePath.string(),
+			OvCore::Scripting::EscapeJsonString(absolutePath.generic_string()),
 			LUA_VERSION_MAJOR,
 			LUA_VERSION_MINOR
 		);
@@ -155,7 +135,8 @@ bool OvCore::Scripting::LuaScriptEngineBase::CreateProjectFiles(const std::files
 
 	std::ofstream luarc(luarcPath);
 	luarc << GetLuarcFileContent(m_context.engineAssetsPath);
-	return true;
+	luarc.flush();
+	return static_cast<bool>(luarc);
 }
 
 template<>
@@ -200,7 +181,7 @@ void OvCore::Scripting::LuaScriptEngineBase::AddBehaviour(OvCore::ECS::Component
 
 	const auto scriptPath = m_context.projectAssetsPath / p_toAdd.name;
 
-	if (!RegisterBehaviour(*m_context.luaState, p_toAdd, scriptPath.string()))
+	if (!RegisterBehaviour(m_context, p_toAdd, scriptPath.string()))
 	{
 		++m_context.errorCount;
 	}
@@ -218,6 +199,8 @@ void OvCore::Scripting::LuaScriptEngineBase::RemoveBehaviour(OvCore::ECS::Compon
 {
 	if (m_context.luaState)
 	{
+		if (auto script = p_toRemove.GetScript(); script && !script->IsValid() && m_context.errorCount > 0)
+			--m_context.errorCount;
 		p_toRemove.RemoveScript();
 	}
 
@@ -226,12 +209,11 @@ void OvCore::Scripting::LuaScriptEngineBase::RemoveBehaviour(OvCore::ECS::Compon
 			[&p_toRemove](std::reference_wrapper< OvCore::ECS::Components::Behaviour> behaviour) {
 				return &p_toRemove == &behaviour.get();
 			}
-		)
+		), m_context.behaviours.end()
 	);
 
-	// Unconsidering a script is impossible with Lua, we have to reparse every behaviours
-	// @note this might be costly, we should look into it more seriously.
-	Reload(); 
+	// The table belongs to this behaviour. Removing it does not require tearing
+	// down the Lua VM or resetting unrelated behaviours.
 }
 
 template<>
@@ -345,6 +327,7 @@ void OvCore::Scripting::LuaScriptEngine::CreateContext()
 	OVASSERT(m_context.luaState == nullptr, "A Lua context already exists!");
 
 	m_context.luaState = std::make_unique<sol::state>();
+	m_context.scriptCache = std::make_shared<LuaScriptCache>();
 	m_context.luaState->open_libraries(sol::lib::base, sol::lib::math);
 
 	BindLuaActor(*m_context.luaState);
@@ -358,7 +341,7 @@ void OvCore::Scripting::LuaScriptEngine::CreateContext()
 	std::for_each(m_context.behaviours.begin(), m_context.behaviours.end(),
 		[this](std::reference_wrapper<OvCore::ECS::Components::Behaviour> behaviour) {
 			const auto scriptPath = m_context.projectAssetsPath / behaviour.get().name;
-			if (!RegisterBehaviour(*m_context.luaState, behaviour.get(), scriptPath.string()))
+			if (!RegisterBehaviour(m_context, behaviour.get(), scriptPath.string()))
 			{
 				++m_context.errorCount;
 			}
@@ -383,5 +366,7 @@ void OvCore::Scripting::LuaScriptEngine::DestroyContext()
 		}
 	);
 
+	// Cached functions reference the state and must be released before it closes.
+	m_context.scriptCache.reset();
 	m_context.luaState.reset();
 }

@@ -6,6 +6,7 @@
 
 #include <OvTools/Utils/PathParser.h>
 #include <OvTools/Utils/SystemCalls.h>
+#include <OvTools/Utils/Shell.h>
 
 #ifdef _WIN32
 #include <Windows.h>
@@ -47,7 +48,7 @@ void OvTools::Utils::SystemCalls::ShowInExplorer(const std::string & p_path)
 #ifdef _WIN32
 	ShellExecuteA(NULL, "open", OvTools::Utils::PathParser::MakeWindowsStyle(p_path).c_str(), NULL, NULL, SW_SHOWNORMAL);
 #else
-	std::string command = "xdg-open \"" + p_path + "\" &";
+	std::string command = "xdg-open " + QuoteShellArgument(p_path) + " &";
 	std::system(command.c_str());
 #endif
 }
@@ -59,10 +60,10 @@ void OvTools::Utils::SystemCalls::OpenFile(const std::string & p_file, const std
 		p_workingDir.empty() ? NULL : OvTools::Utils::PathParser::MakeWindowsStyle(p_workingDir).c_str(),
 		SW_SHOWNORMAL);
 #else
-	std::string command = "xdg-open \"" + p_file + "\" &";
+	std::string command = "xdg-open " + QuoteShellArgument(p_file) + " &";
 	if (!p_workingDir.empty())
 	{
-		command = "cd \"" + p_workingDir + "\" && " + command;
+		command = "cd -- " + QuoteShellArgument(p_workingDir) + " && " + command;
 	}
 	std::system(command.c_str());
 #endif
@@ -73,10 +74,10 @@ void OvTools::Utils::SystemCalls::RunProgram(const std::string& p_file, const st
 #ifdef _WIN32
 	OpenFile(p_file, p_workingDir);
 #else
-	std::string command = "\"" + p_file + "\" &";
+	std::string command = QuoteShellArgument(p_file) + " &";
 	if (!p_workingDir.empty())
 	{
-		command = "cd \"" + p_workingDir + "\" && " + command;
+		command = "cd -- " + QuoteShellArgument(p_workingDir) + " && " + command;
 	}
 	std::system(command.c_str());
 #endif
@@ -227,7 +228,7 @@ void OvTools::Utils::SystemCalls::EditFile(const std::string & p_file)
 #ifdef _WIN32
 	ShellExecuteW(NULL, NULL, std::wstring(p_file.begin(), p_file.end()).c_str(), NULL, NULL, SW_NORMAL);
 #else
-	std::string command = "xdg-open \"" + p_file + "\" &";
+	std::string command = "xdg-open " + QuoteShellArgument(p_file) + " &";
 	std::system(command.c_str());
 #endif
 }
@@ -237,7 +238,7 @@ void OvTools::Utils::SystemCalls::OpenURL(const std::string& p_url)
 #ifdef _WIN32
 	ShellExecute(0, 0, p_url.c_str(), 0, 0, SW_SHOW);
 #else
-	std::string command = "xdg-open \"" + p_url + "\" &";
+	std::string command = "xdg-open " + QuoteShellArgument(p_url) + " &";
 	std::system(command.c_str());
 #endif
 }

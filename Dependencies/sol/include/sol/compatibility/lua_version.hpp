@@ -29,7 +29,7 @@
 // clang-format off
 
 #if SOL_IS_ON(SOL_USING_CXX_LUA)
-	#if __has_include(<lua/lua.h>)
+	#if (!__has_include(<lua.h>) && __has_include(<lua/lua.h>))
 		#include <lua/lua.h>
 		#include <lua/lauxlib.h>
 		#include <lua/lualib.h>
@@ -46,7 +46,7 @@
 	#endif
 #else
 	extern "C" {
-		#if __has_include(<lua/lua.h>)
+		#if (!__has_include(<lua.h>) && __has_include(<lua/lua.h>))
 			#include <lua/lua.h>
 			#include <lua/lauxlib.h>
 			#include <lua/lualib.h>

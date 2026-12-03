@@ -101,8 +101,7 @@ void OvGame::Core::Game::Update(float p_deltaTime)
 			ZoneScopedN("Physics Update");
 			#endif
 
-			if (m_context.physicsEngine->Update(p_deltaTime))
-				currentScene->FixedUpdate(p_deltaTime);
+			m_context.physicsEngine->Update(p_deltaTime, [currentScene](float step) { currentScene->FixedUpdate(step); });
 		}
 
 		{
@@ -126,6 +125,8 @@ void OvGame::Core::Game::Update(float p_deltaTime)
 		m_context.framebuffer->BlitToBackBuffer(windowWidth, windowHeight);
 	}
 
+	if (auto* scene = m_context.sceneManager.GetCurrentScene())
+		scene->CollectGarbages();
 	m_context.sceneManager.Update();
 
 	if  (m_context.inputManager->IsKeyPressed(OvWindowing::Inputs::EKey::KEY_F12))

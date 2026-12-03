@@ -292,18 +292,12 @@ void OvEditor::Core::Editor::UpdateCurrentEditorMode(float p_deltaTime)
 void OvEditor::Core::Editor::UpdatePlayMode(float p_deltaTime)
 {
 	auto currentScene = m_context.sceneManager.GetCurrentScene();
-	bool simulationApplied = false;
 
 	{
 		ZoneScopedN("Physics Update");
-		simulationApplied = m_context.physicsEngine->Update(p_deltaTime);
+		m_context.physicsEngine->Update(p_deltaTime, [currentScene](float step) { currentScene->FixedUpdate(step); });
 	}
 
-	if (simulationApplied)
-	{
-		ZoneScopedN("Fixed Update");
-		currentScene->FixedUpdate(p_deltaTime);
-	}
 
 	{
 		ZoneScopedN("Update");

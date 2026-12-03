@@ -5,6 +5,7 @@
 */
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 #include <bullet/btBulletCollisionCommon.h>
@@ -37,7 +38,13 @@ OvPhysics::Core::PhysicsEngine::PhysicsEngine(const Settings::PhysicsSettings & 
 
 OvPhysics::Core::PhysicsEngine::~PhysicsEngine()
 {
-
+	PhysicalObject::CreatedEvent -= m_createdListener;
+	PhysicalObject::DestroyedEvent -= m_destroyedListener;
+	PhysicalObject::ConsiderEvent -= m_considerListener;
+	PhysicalObject::UnconsiderEvent -= m_unconsiderListener;
+	// Bullet's world depends on the dispatcher and broadphase during destruction.
+	m_world.reset();
+	m_collisionEvents.clear();
 }
 
 void OvPhysics::Core::PhysicsEngine::PreUpdate()
@@ -54,17 +61,22 @@ void OvPhysics::Core::PhysicsEngine::PostUpdate()
 	CheckCollisionStopEvents();
 }
 
-bool OvPhysics::Core::PhysicsEngine::Update(float p_deltaTime)
+bool OvPhysics::Core::PhysicsEngine::Update(float p_deltaTime, const std::function<void(float)>& p_fixedUpdate)
 {
-	PreUpdate();
-
-	if (m_world->stepSimulation(p_deltaTime, 10))
+	if (!std::isfinite(p_deltaTime) || p_deltaTime <= 0.0f) return false;
+	// Bound catch-up work in the same way as Bullet's previous maxSubSteps=10.
+	m_accumulatedTime = std::min(m_accumulatedTime + p_deltaTime, 10.0f * FixedTimeStep);
+	bool stepped = false;
+	while (m_accumulatedTime >= FixedTimeStep)
 	{
+		m_accumulatedTime -= FixedTimeStep;
+		if (p_fixedUpdate) p_fixedUpdate(FixedTimeStep);
+		PreUpdate();
+		m_world->stepSimulation(FixedTimeStep, 0);
 		PostUpdate();
-		return true;
+		stepped = true;
 	}
-
-	return false;
+	return stepped;
 }
 
 std::optional<RaycastHit> OvPhysics::Core::PhysicsEngine::Raycast(OvMaths::FVector3 p_origin, OvMaths::FVector3 p_direction, float p_distance)
@@ -112,11 +124,11 @@ OvMaths::FVector3 OvPhysics::Core::PhysicsEngine::GetGravity() const
 
 void OvPhysics::Core::PhysicsEngine::ListenToPhysicalObjects()
 {
-	PhysicalObject::CreatedEvent += std::bind(static_cast<void(PhysicsEngine::*)(PhysicalObject&)>(&PhysicsEngine::Consider), this, std::placeholders::_1);
-	PhysicalObject::DestroyedEvent += std::bind(static_cast<void(PhysicsEngine::*)(PhysicalObject&)>(&PhysicsEngine::Unconsider), this, std::placeholders::_1);
+	m_createdListener = PhysicalObject::CreatedEvent += std::bind(static_cast<void(PhysicsEngine::*)(PhysicalObject&)>(&PhysicsEngine::Consider), this, std::placeholders::_1);
+	m_destroyedListener = PhysicalObject::DestroyedEvent += std::bind(static_cast<void(PhysicsEngine::*)(PhysicalObject&)>(&PhysicsEngine::Unconsider), this, std::placeholders::_1);
 
-	PhysicalObject::ConsiderEvent += std::bind(static_cast<void(PhysicsEngine::*)(btRigidBody&)>(&PhysicsEngine::Consider), this, std::placeholders::_1);
-	PhysicalObject::UnconsiderEvent += std::bind(static_cast<void(PhysicsEngine::*)(btRigidBody&)>(&PhysicsEngine::Unconsider), this, std::placeholders::_1);
+	m_considerListener = PhysicalObject::ConsiderEvent += std::bind(static_cast<void(PhysicsEngine::*)(btRigidBody&)>(&PhysicsEngine::Consider), this, std::placeholders::_1);
+	m_unconsiderListener = PhysicalObject::UnconsiderEvent += std::bind(static_cast<void(PhysicsEngine::*)(btRigidBody&)>(&PhysicsEngine::Unconsider), this, std::placeholders::_1);
 }
 
 void OvPhysics::Core::PhysicsEngine::Consider(PhysicalObject& p_toConsider)

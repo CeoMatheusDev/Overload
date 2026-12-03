@@ -9,6 +9,7 @@
 #include "OvDebug/Assertion.h"
 #include "OvTools/Utils/OptRef.h"
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iostream>
 #include <ranges>
@@ -46,6 +47,7 @@
 #include <OvCore/SceneSystem/PrefabOperations.h>
 
 #include <OvTools/Utils/PathParser.h>
+#include <OvTools/Utils/Shell.h>
 #include <OvTools/Utils/String.h>
 #include <OvTools/Utils/SystemCalls.h>
 #include <OvRendering/Data/Image.h>
@@ -1480,8 +1482,13 @@ bool OvEditor::Core::EditorActions::OpenInCodeEditor(const std::filesystem::path
 		auto preferredWorkdir = p_workdir ? p_workdir.value() : m_context.projectFolder;
 		preferredWorkdir.make_preferred();
 
+		#ifdef _WIN32
 		const std::string quotedWorkdir = std::format("\"{}\"", preferredWorkdir.string());
 		const std::string quotedPath = std::format("\"{}\"", preferredPath.string());
+#else
+		const std::string quotedWorkdir = OvTools::Utils::QuoteShellArgument(preferredWorkdir.string());
+		const std::string quotedPath = OvTools::Utils::QuoteShellArgument(preferredPath.string());
+#endif
 
 		OvTools::Utils::String::ReplaceAll(command, "\"{workdir}\"", "{workdir}");
 		OvTools::Utils::String::ReplaceAll(command, "\"{path}\"", "{path}");

@@ -27,13 +27,16 @@ namespace OvCore::Scripting
 	/**
 	* Lua script engine context
 	*/
+	class LuaScriptCache;
+
 	struct LuaScriptEngineContext
 	{
 		std::unique_ptr<sol::state> luaState;
+		std::shared_ptr<LuaScriptCache> scriptCache;
 		std::filesystem::path projectAssetsPath;
 		std::filesystem::path engineAssetsPath;
 		std::vector<std::reference_wrapper<OvCore::ECS::Components::Behaviour>> behaviours;
-		uint32_t errorCount;
+		uint32_t errorCount = 0;
 	};
 
 	using LuaScriptEngineBase = TScriptEngine<EScriptingLanguage::LUA, LuaScriptEngineContext>;

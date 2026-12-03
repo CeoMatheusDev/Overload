@@ -702,7 +702,14 @@ namespace sol {
 			// Make it harder to give MB or KB to a B parameter...?
 			// Probably overkill for now.
 #if SOL_LUA_VERSION_I_ >= 504
+#if SOL_LUA_VERSION_I_ >= 505
+			lua_gc(lua_state(), LUA_GCPARAM, LUA_GCPPAUSE, pause);
+			lua_gc(lua_state(), LUA_GCPARAM, LUA_GCPSTEPMUL, step_multiplier);
+			lua_gc(lua_state(), LUA_GCPARAM, LUA_GCPSTEPSIZE, step_byte_size);
+			int old_mode = lua_gc(lua_state(), LUA_GCINC);
+#else
 			int old_mode = lua_gc(lua_state(), LUA_GCINC, pause, step_multiplier, step_byte_size);
+#endif
 			if (old_mode == LUA_GCGEN) {
 				return gc_mode::generational;
 			}
@@ -722,7 +729,15 @@ namespace sol {
 #if SOL_LUA_VERSION_I_ >= 504
 			// "What does this shit mean?"
 			// http://www.lua.org/manual/5.4/manual.html#2.5.2
+#if SOL_LUA_VERSION_I_ >= 505
+			// Lua 5.5 defines the major/minor thresholds separately. Map the
+			// 5.4 major multiplier to the minor-to-major threshold.
+			lua_gc(lua_state(), LUA_GCPARAM, LUA_GCPMINORMUL, minor_multiplier);
+			lua_gc(lua_state(), LUA_GCPARAM, LUA_GCPMINORMAJOR, major_multiplier);
+			int old_mode = lua_gc(lua_state(), LUA_GCGEN);
+#else
 			int old_mode = lua_gc(lua_state(), LUA_GCGEN, minor_multiplier, major_multiplier);
+#endif
 			if (old_mode == LUA_GCGEN) {
 				return gc_mode::generational;
 			}

@@ -179,6 +179,10 @@ bool OvCore::ECS::Actor::HasPrefabNodeGUID() const
 
 void OvCore::ECS::Actor::SetParent(Actor& p_parent)
 {
+	// The API is also callable from Lua and scene files, bypassing the editor.
+	if (&p_parent == this || p_parent.IsDescendantOf(this))
+		return;
+
 	DetachFromParent();
 
 	/* Define the given parent as the new parent */
@@ -406,7 +410,8 @@ std::vector<std::shared_ptr<OvCore::ECS::Components::AComponent>>& OvCore::ECS::
 
 OvCore::ECS::Components::Behaviour & OvCore::ECS::Actor::AddBehaviour(const std::string & p_name)
 {
-	m_behaviours.try_emplace(p_name, *this, p_name);
+	auto [it, inserted] = m_behaviours.try_emplace(p_name, *this, p_name);
+	if (!inserted) return it->second;
 	m_behavioursOrder.push_back(p_name);
 	Components::Behaviour& newInstance = m_behaviours.at(p_name);
 	BehaviourAddedEvent.Invoke(newInstance);
@@ -417,6 +422,20 @@ OvCore::ECS::Components::Behaviour & OvCore::ECS::Actor::AddBehaviour(const std:
 		newInstance.OnStart();
 	}
 	return newInstance;
+}
+
+bool OvCore::ECS::Actor::QueueBehaviourRemoval(const std::string& p_name)
+{
+	if (!GetBehaviour(p_name)) return false;
+	m_pendingBehaviourRemovals.push_back(p_name);
+	return true;
+}
+
+void OvCore::ECS::Actor::ProcessBehaviourRemovals()
+{
+	auto pending = std::move(m_pendingBehaviourRemovals);
+	m_pendingBehaviourRemovals.clear();
+	for (const auto& name : pending) RemoveBehaviour(name);
 }
 
 bool OvCore::ECS::Actor::RemoveBehaviour(Components::Behaviour& p_behaviour)

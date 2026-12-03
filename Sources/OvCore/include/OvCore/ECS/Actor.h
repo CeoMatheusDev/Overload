@@ -345,6 +345,10 @@ namespace OvCore::ECS
 		*/
 		bool RemoveBehaviour(const std::string& p_name);
 
+		// Defer removal requested by scripts until no behaviour is being iterated.
+		bool QueueBehaviourRemoval(const std::string& p_name);
+		void ProcessBehaviourRemovals();
+
 		/**
 		* Rename a behaviour, preserving its position in the ordering
 		* @param p_previousName
@@ -428,6 +432,7 @@ namespace OvCore::ECS
 		std::vector<std::shared_ptr<Components::AComponent>> m_components;
 		std::unordered_map<std::string, Components::Behaviour> m_behaviours;
 		std::vector<std::string> m_behavioursOrder;
+		std::vector<std::string> m_pendingBehaviourRemovals;
 
 	public:
 		Components::CTransform& transform;

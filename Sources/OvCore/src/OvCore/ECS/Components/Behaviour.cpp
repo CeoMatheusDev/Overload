@@ -105,6 +105,16 @@ void OvCore::ECS::Components::Behaviour::RemoveScript()
 	m_script.reset();
 }
 
+void OvCore::ECS::Components::Behaviour::ResolveActorReferences()
+{
+	if (!m_script || !m_script->IsValid()) return;
+	for (const auto& [key, value] : m_scriptProperties)
+	{
+		if (std::holds_alternative<OvCore::Scripting::ActorRef>(value))
+			m_script->SetProperty(key, value);
+	}
+}
+
 void OvCore::ECS::Components::Behaviour::OnAwake()
 {
 	OVSERVICE(Scripting::ScriptEngine).OnAwake(*this);
@@ -178,7 +188,7 @@ void OvCore::ECS::Components::Behaviour::OnTriggerExit(Components::CPhysicalObje
 void OvCore::ECS::Components::Behaviour::OnSerialize(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node)
 {
 	if (m_unlockedProperties.empty()) return;
-	if (!m_script->IsValid()) return;
+	if (!m_script || !m_script->IsValid()) return;
 
 	tinyxml2::XMLNode* propsNode = p_doc.NewElement("script_properties");
 	p_node->InsertEndChild(propsNode);

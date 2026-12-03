@@ -7,6 +7,9 @@ project "lua"
 	targetdir (outputdir .. "%{cfg.buildcfg}/%{prj.name}")
 	objdir (objoutdir .. "%{cfg.buildcfg}/%{prj.name}")
 
+	filter { "system:linux" }
+		defines { "LUA_USE_LINUX" }
+
 	filter { "configurations:Debug" }
 		defines { "DEBUG", "_DEBUG" }
 		optimize "On"

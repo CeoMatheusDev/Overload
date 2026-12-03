@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <functional>
 #include <map>
 #include <optional>
 #include <vector>
@@ -45,12 +46,13 @@ namespace OvPhysics::Core
 
 		/**
 		* Simulate the physics. This method call is decomposed in 3 things:
-		* - Pre-Update (Apply FTransforms to btTransforms, called every Update call)
-		* - Simulation (Simulate the physics, called 60 times per seconds)
-		* - Post-Update (Apply the simulation results, btTransforms, to FTransforms)
-		* This methods returns true if the call invoked a physics simulation
+		* - For each fixed step, call p_fixedUpdate before advancing the simulation.
+		* - Synchronize FTransforms to Bullet, simulate at 60 Hz, then synchronize back.
+		* - Perform at most 10 catch-up steps per call.
+		* Returns true if at least one physics step was simulated.
 		*/
-		bool Update(float p_deltaTime);
+		static constexpr float FixedTimeStep = 1.0f / 60.0f;
+		bool Update(float p_deltaTime, const std::function<void(float)>& p_fixedUpdate = {});
 
 		/* Casts a ray against all Physical Object in the Scene and returns information on what was hit
 		 * @param p_origin
@@ -90,6 +92,8 @@ namespace OvPhysics::Core
 	private:
 		/* Bullet world */
 		std::unique_ptr<btDynamicsWorld> m_world;
+		float m_accumulatedTime = 0.0f;
+		OvTools::Eventing::ListenerID m_createdListener, m_destroyedListener, m_considerListener, m_unconsiderListener;
 		std::unique_ptr<btDispatcher> m_dispatcher;
 		std::unique_ptr<btCollisionConfiguration> m_collisionConfig;
 		std::unique_ptr<btBroadphaseInterface> m_broadphase;

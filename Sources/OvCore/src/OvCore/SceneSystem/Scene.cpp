@@ -126,6 +126,7 @@ void OvCore::SceneSystem::Scene::Play()
 	std::for_each(actors.begin(), actors.end(), [](ECS::Actor * p_element) { if (p_element->IsActive()) p_element->OnAwake(); });
 	std::for_each(actors.begin(), actors.end(), [](ECS::Actor * p_element) { if (p_element->IsActive()) p_element->OnEnable(); });
 	std::for_each(actors.begin(), actors.end(), [](ECS::Actor * p_element) { if (p_element->IsActive()) p_element->OnStart(); });
+	for (auto* actor : actors) actor->ProcessBehaviourRemovals();
 }
 
 bool OvCore::SceneSystem::Scene::IsPlaying() const
@@ -138,6 +139,7 @@ void OvCore::SceneSystem::Scene::Update(float p_deltaTime)
 	ZoneScoped;
 	auto actors = m_actors;
 	std::for_each(actors.begin(), actors.end(), std::bind(std::mem_fn(&ECS::Actor::OnUpdate), std::placeholders::_1, p_deltaTime));
+	for (auto* actor : actors) actor->ProcessBehaviourRemovals();
 }
 
 void OvCore::SceneSystem::Scene::FixedUpdate(float p_deltaTime)
@@ -145,6 +147,7 @@ void OvCore::SceneSystem::Scene::FixedUpdate(float p_deltaTime)
 	ZoneScoped;
 	auto actors = m_actors;
 	std::for_each(actors.begin(), actors.end(), std::bind(std::mem_fn(&ECS::Actor::OnFixedUpdate), std::placeholders::_1, p_deltaTime));
+	for (auto* actor : actors) actor->ProcessBehaviourRemovals();
 }
 
 void OvCore::SceneSystem::Scene::LateUpdate(float p_deltaTime)
@@ -152,6 +155,7 @@ void OvCore::SceneSystem::Scene::LateUpdate(float p_deltaTime)
 	ZoneScoped;
 	auto actors = m_actors;
 	std::for_each(actors.begin(), actors.end(), std::bind(std::mem_fn(&ECS::Actor::OnLateUpdate), std::placeholders::_1, p_deltaTime));
+	for (auto* actor : actors) actor->ProcessBehaviourRemovals();
 }
 
 OvCore::ECS::Actor& OvCore::SceneSystem::Scene::CreateActor()
@@ -515,6 +519,11 @@ void OvCore::SceneSystem::Scene::OnDeserialize(tinyxml2::XMLDocument & p_doc, ti
 		}
 
 		m_availableID = maxID;
+
+		// Resolve references after every actor and GUID has been loaded.
+		for (auto* actor : m_actors)
+			for (auto& [name, behaviour] : actor->GetBehaviours())
+				behaviour.ResolveActorReferences();
 
 		/* We recreate the hierarchy of the scene by attaching children to their parents */
 		for (auto actor : m_actors)

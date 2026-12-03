@@ -17,6 +17,7 @@
 
 #include <OvTools/Profiling/TracyAllocators.h>
 #include <OvTools/Utils/String.h>
+#include <OvTools/Utils/Shell.h>
 
 #include <OvDebug/Logger.h>
 
@@ -54,7 +55,7 @@ namespace
 			MessageBox(0, errMsg.c_str(), "Overload", MB_OK | MB_ICONSTOP);
 #else
 			// Use zenity for error message on Linux
-			std::string command = "zenity --error --title=\"Overload\" --text=\"" + errMsg + "\" 2>/dev/null";
+			std::string command = "zenity --error --title=Overload --text=" + OvTools::Utils::QuoteShellArgument(errMsg) + " 2>/dev/null";
 			std::system(command.c_str());
 #endif
 		};

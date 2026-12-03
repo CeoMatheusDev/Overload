@@ -17,6 +17,7 @@
 #endif
 
 #include "OvWindowing/Dialogs/FileDialog.h"
+#include <OvTools/Utils/Shell.h>
 
 OvWindowing::Dialogs::FileDialog::FileDialog(std::function<int(tagOFNA*)> p_callback, const std::string & p_dialogTitle) :
 	m_callback(p_callback),
@@ -72,22 +73,21 @@ void OvWindowing::Dialogs::FileDialog::Show(EExplorerFlags p_flags)
 	std::reverse(m_filename.begin(), m_filename.end());
 #else
 	// Linux implementation using zenity
-	std::string command = "zenity --file-selection --title=\"" + m_dialogTitle + "\"";
+	std::string command = "zenity --file-selection --title=" + OvTools::Utils::QuoteShellArgument(m_dialogTitle);
 	
 	if (m_isSaveDialog)
 		command += " --save";
 	
 	if (!m_initialFilename.empty())
 	{
-		command += " --filename=\"" + (std::filesystem::path{ m_initialDirectory } / m_initialFilename).string() + "\"";
+		command += " --filename=" + OvTools::Utils::QuoteShellArgument((std::filesystem::path{ m_initialDirectory } / m_initialFilename).string());
 	}
 	else if (!m_initialDirectory.empty())
 	{
 		// Add trailing slash to indicate directory for zenity
-		command += " --filename=\"" + m_initialDirectory;
-		if (m_initialDirectory.back() != '/')
-			command += "/";
-		command += "\"";
+		std::string directory = m_initialDirectory;
+		if (directory.back() != '/') directory += "/";
+		command += " --filename=" + OvTools::Utils::QuoteShellArgument(directory);
 	}
 	
 	// Add file filters if present
@@ -100,7 +100,7 @@ void OvWindowing::Dialogs::FileDialog::Show(EExplorerFlags p_flags)
 		{
 			std::ranges::replace(pattern, ';', ' ');
 			if (pattern.ends_with(' ')) pattern.pop_back();
-			command += " --file-filter=\"" + label + " | " + pattern + "\"";
+			command += " --file-filter=" + OvTools::Utils::QuoteShellArgument(label + " | " + pattern);
 		}
 	}
 	

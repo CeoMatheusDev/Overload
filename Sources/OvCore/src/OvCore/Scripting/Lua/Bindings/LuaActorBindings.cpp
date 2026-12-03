@@ -147,8 +147,10 @@ void BindLuaActor(sol::state& p_luaState)
 		/* Behaviour management */
 		"AddBehaviour", &Actor::AddBehaviour,
 		"RemoveBehaviour", sol::overload(
-			sol::resolve<bool(Behaviour&)>(&Actor::RemoveBehaviour),
-			sol::resolve<bool(const std::string&)>(&Actor::RemoveBehaviour)
+			[](Actor& actor, Behaviour& behaviour) {
+				return &behaviour.owner == &actor && actor.QueueBehaviourRemoval(behaviour.name);
+			},
+			[](Actor& actor, const std::string& name) { return actor.QueueBehaviourRemoval(name); }
 		)
 	);
 }

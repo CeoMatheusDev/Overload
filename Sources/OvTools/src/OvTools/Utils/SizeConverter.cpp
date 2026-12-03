@@ -12,9 +12,16 @@ std::pair<float, OvTools::Utils::SizeConverter::ESizeUnit> OvTools::Utils::SizeC
 {
     if (p_value == 0.0f) return { 0.0f, ESizeUnit::BYTE };
     const float bytes = Convert(p_value, p_unit, ESizeUnit::BYTE);
-    const int digits = static_cast<int>(trunc(log10(bytes)));
-    const ESizeUnit targetUnit = static_cast<ESizeUnit>(fmin(3.0f * floor(digits / 3.0f), static_cast<float>(ESizeUnit::TERA_BYTE)));
-
+    // Select units using the same base as Convert, and keep fractional/negative
+    // values in bytes rather than producing invalid enum values.
+    float magnitude = std::fabs(bytes);
+    int unit = 0;
+    while (magnitude >= 1024.0f && unit < static_cast<int>(ESizeUnit::TERA_BYTE))
+    {
+        magnitude /= 1024.0f;
+        unit += 3;
+    }
+    const auto targetUnit = static_cast<ESizeUnit>(unit);
     return { Convert(bytes, ESizeUnit::BYTE, targetUnit), targetUnit };
 }
 

@@ -63,6 +63,9 @@ namespace OvCore::ECS::Components
 		*/
 		void RemoveScript();
 
+		// Resolve actor references once all actors in a scene exist.
+		void ResolveActorReferences();
+
 		/**
 		* Called when the scene start right before OnStart
 		* It allows you to apply prioritized game logic on scene start

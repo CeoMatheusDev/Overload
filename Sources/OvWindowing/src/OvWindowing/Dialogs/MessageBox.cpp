@@ -13,9 +13,11 @@
 #include <cstdio>
 #include <memory>
 #include <array>
+#include <sys/wait.h>
 #endif
 
 #include "OvWindowing/Dialogs/MessageBox.h"
+#include <OvTools/Utils/Shell.h>
 
 #undef MessageBox
 
@@ -82,8 +84,8 @@ void OvWindowing::Dialogs::MessageBox::Spawn()
 
 	std::string command = "zenity " + dialogType;
 	command += attachArg;
-	command += " --title=\"" + m_title + "\"";
-	command += " --text=\"" + m_message + "\"";
+	command += " --title=" + OvTools::Utils::QuoteShellArgument(m_title);
+	command += " --text=" + OvTools::Utils::QuoteShellArgument(m_message);
 	command += " --no-markup";
 
 	bool useExtraButtons = false;
@@ -120,9 +122,14 @@ void OvWindowing::Dialogs::MessageBox::Spawn()
 
 	command += " 2>/dev/null";
 	
-	// Execute zenity and check exit code
-	int exitCode = system(command.c_str());
-	int zenityResult = WEXITSTATUS(exitCode);
+	// Extra-button dialogs need their output captured below; do not show them twice.
+	int zenityResult = -1;
+	if (!useExtraButtons)
+	{
+		const int exitCode = system(command.c_str());
+		if (exitCode != -1 && WIFEXITED(exitCode))
+			zenityResult = WEXITSTATUS(exitCode);
+	}
 	
 	// Map zenity exit codes to EUserAction
 	// zenity returns: 0 for OK/Yes, 1 for Cancel/No, 5 for timeout, 
@@ -131,8 +138,7 @@ void OvWindowing::Dialogs::MessageBox::Spawn()
 	if (useExtraButtons)
 	{
 		// For extra buttons, we need to capture the output
-		std::string captureCommand = command.substr(0, command.find(" 2>/dev/null"));
-		captureCommand += " 2>/dev/null";
+		const std::string& captureCommand = command;
 		
 		std::array<char, 128> buffer;
 		std::string result;
