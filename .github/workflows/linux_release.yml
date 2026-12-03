@@ -1,32 +1,33 @@
 name: Linux Release
-
 on:
   workflow_dispatch:
   push:
-    tags:
-      - 'v*'
-
+    tags: ['v*']
 jobs:
   build:
     name: Generate Linux x64 Release Artifact
     runs-on: ubuntu-latest
-
     steps:
-    - uses: actions/checkout@v6
-
-    - name: Install Dependencies
-      run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev
-
-    - name: Make Release Build
-      run: bash Scripts/Linux/MakeReleaseBuild.sh --no-open
-
-    - name: Get Version
-      id: version
-      run: echo "VERSION=$(cat VERSION.txt)" >> $GITHUB_OUTPUT
-
-    - name: Upload Release Artifact
-      uses: actions/upload-artifact@v7
-      with:
-        name: Overload-${{ steps.version.outputs.VERSION }}-linux_x64
-        path: Releases/Overload-${{ steps.version.outputs.VERSION }}-linux_x64.tar.gz
-        retention-days: 90
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang pkg-config libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev
+          python -m pip install meson==1.12.1 ninja==1.13.2
+      - name: Make Release Build
+        env:
+          CC: clang
+          CXX: clang++
+        run: bash Scripts/Linux/MakeReleaseBuild.sh --no-open
+      - name: Get Version
+        id: version
+        run: echo "VERSION=$(cat VERSION.txt)" >> $GITHUB_OUTPUT
+      - name: Upload Release Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: Overload-${{ steps.version.outputs.VERSION }}-linux_x64
+          path: Releases/Overload-${{ steps.version.outputs.VERSION }}-linux_x64.tar.gz
+          retention-days: 90

@@ -6,6 +6,7 @@
 
 #include <OvCore/Scripting/Lua/LuaScriptEngine.h>
 #include <OvCore/Scripting/Lua/LuaScriptCache.h>
+#include <OvCore/Scripting/Lua/LuaCallback.h>
 #include <OvCore/Scripting/Lua/LuaProjectConfig.h>
 
 #include <filesystem>
@@ -42,17 +43,8 @@ namespace
 
 		try
 		{
-			sol::object callback = table[p_functionName];
-			if (callback.valid())
-			{
-				sol::protected_function pfr = callback;
-				auto pfrResult = pfr.call(table, std::forward<Args>(p_args)...);
-				if (!pfrResult.valid())
-				{
-					sol::error err = pfrResult;
-					OVLOG_ERROR(err.what());
-				}
-			}
+			if (auto error = OvCore::Scripting::InvokeLuaCallback(table, p_functionName, std::forward<Args>(p_args)...))
+				OVLOG_ERROR(*error);
 		}
 		catch (const sol::error& p_error)
 		{

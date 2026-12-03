@@ -1,0 +1,1 @@
+option('publish', type: 'boolean', value: false, description: 'Disable Tracy instrumentation for distribution builds')

@@ -71,32 +71,35 @@ Before running Overload, we highly recommend [downloading one of Overload's samp
 In a rush? [Get the latest release](https://github.com/Overload-Technologies/Overload/releases)!
 
 ## Building From Sources
-### Windows (MSVC)
-```powershell
-git clone https://github.com/Overload-Technologies/Overload
-cd Overload
-.\gen_proj.bat vs2022 # generate project files for Visual Studio 2022
-.\Overload.sln # Open the solution in Visual Studio
+
+Overload uses Meson 1.12.1 and Ninja 1.13.2 (or newer), Python 3 and a C++20 compiler with `<format>` support. Install the build tools with `python -m pip install meson==1.12.1 ninja==1.13.2`. All other library sources are vendored.
+
+### Linux
+
+Install Clang with a C++20 standard library, pkg-config, OpenGL and X11 development packages (on Ubuntu: `libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev`). The editor also needs `zenity`. For example:
+
+```sh
+CC=clang CXX=clang++ ./Scripts/Linux/Build.sh Debug
+./Scripts/Linux/Build.sh Release
+./Scripts/Linux/Build.sh Publish
+cd Build/Debug && ./OvEditor
 ```
 
-> [!note]
-> Officially supported actions for `gen_proj.bat` are: `vs2022` (default), `gmake`, `codelite`.<br/>
-> Refer to [premake's website](https://premake.github.io/docs/Using-Premake) for more information.
+### Windows
 
-### Linux (Clang)
-```bash
-git clone https://github.com/Overload-Technologies/Overload
-cd Overload
-./gen_proj.sh gmake # generate project files for Makefile
-make -j$(nproc) # build the project using all available CPU cores
+Run from an x64 Visual Studio developer command prompt with MSVC and the Windows SDK available:
+
+```bat
+Scripts\Windows\Build.bat Debug
+Scripts\Windows\Build.bat Release
+Scripts\Windows\Build.bat Publish
+cd Build\Debug
+OvEditor.exe
 ```
 
-> [!important]
-> The editor requires `zenity` to be installed on Linux.
+Build each configuration to make its game-export runtime available in `Build/<configuration>/Builder/{Debug,Release,Publish}`. The build scripts update previously built editors when another runtime is built. Run the editor from its staged directory. `Scripts/Linux/MakeReleaseBuild.sh --no-open` or `Scripts\Windows\MakeReleaseBuild.bat --no-open` builds all three configurations and packages Publish in `Releases/`.
 
-> [!note]
-> Officially supported actions for `gen_proj.sh` are: `gmake` (default), `codelite`.<br/>
-> Refer to [premake's website](https://premake.github.io/docs/Using-Premake) for more information.
+Meson build directories are `Build/meson-debug`, `Build/meson-release`, and `Build/meson-publish`. Publish is a release build with `-Dpublish=true`, disabling Tracy instrumentation; Release retains it. The scripts configure Ninja, compile, and stage resources and binaries. If invoking Meson directly, run the corresponding build script afterwards for staging. `gen_proj.sh` / `gen_proj.bat` configure Debug by default, or accept a configuration name. Update the explicit source lists in `build-aux/meson.build` when adding or removing translation units.
 
 # Architecture
 Overload is divided into 11 modules: 9 libraries (SDK), and 2 executables (Applications).
@@ -131,7 +134,7 @@ Overload depends on a few third-party libraries:
 - [Tinyxml2](https://github.com/leethomason/tinyxml2) (XML serializer)
 - [Sol3](https://github.com/ThePhD/sol2) (Lua binding)
 - [ImGui](https://github.com/ocornut/imgui) (GUI)
-- [Premake5](https://github.com/premake/premake-core) (Project generation)
+- [Meson](https://mesonbuild.com/) and [Ninja](https://ninja-build.org/) (Build system)
 
 # Contributing
 Overload is open to contributions of all kinds. Feel free to open issues (feature requests or bug reports) or submit pull requests.

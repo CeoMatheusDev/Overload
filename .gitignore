@@ -18,3 +18,7 @@ Makefile
 # ImGui
 imgui.ini
 
+
+# Python
+__pycache__/
+*.py[cod]

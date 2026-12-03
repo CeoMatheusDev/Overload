@@ -1,5 +1,8 @@
 #include <OvCore/Scripting/Lua/LuaScriptCache.h>
 #include <OvCore/Scripting/Lua/LuaProjectConfig.h>
+#include <OvCore/Scripting/Lua/LuaCallback.h>
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <chrono>
 #include <cstdlib>
@@ -74,6 +77,89 @@ int main(int argc, char** argv)
 	lua.change_gc_mode_generational(20, 120);
 	assert(lua_gc(lua.lua_state(), LUA_GCPARAM, LUA_GCPMINORMUL, -1) > 0);
 	lua.collect_garbage();
+
+	// Dispatch resolves every callback dynamically, supports metatables and
+	// restores the stack for missing methods, returned values and errors.
+	lua.script(R"(
+		calls = 0
+		callbacks = setmetatable({value = 2}, {__index = function(self, key)
+			if key == 'Meta' then return function(self, n) self.value = self.value + n end end
+		end})
+		function callbacks:Update(n) calls = calls + 1; self.value = self.value + n; return 123, 'ignored' end
+		function callbacks:Fail() error('callback failure') end
+		callbacks.Bad = false
+		callbacks.Callable = setmetatable({}, {__call = function(_, self, n) self.value = self.value + n end})
+	)");
+	sol::table callbacks = lua["callbacks"];
+	const int callbackTop = lua_gettop(lua.lua_state());
+	assert(!OvCore::Scripting::InvokeLuaCallback(callbacks, "Missing"));
+	assert(!OvCore::Scripting::InvokeLuaCallback(callbacks, "Update", 5));
+	assert(callbacks["value"].get<int>() == 7);
+	assert(!OvCore::Scripting::InvokeLuaCallback(callbacks, "Meta", 3));
+	assert(callbacks["value"].get<int>() == 10);
+	assert(!OvCore::Scripting::InvokeLuaCallback(callbacks, "Callable", 2));
+	assert(callbacks["value"].get<int>() == 12);
+	auto callbackError = OvCore::Scripting::InvokeLuaCallback(callbacks, "Fail");
+	assert(callbackError && callbackError->find("callback failure") != std::string::npos);
+	assert(OvCore::Scripting::InvokeLuaCallback(callbacks, "Bad"));
+	lua.script("callbacks.Update = function(self, n) self.value = self.value - n end");
+	assert(!OvCore::Scripting::InvokeLuaCallback(callbacks, "Update", 4));
+	assert(callbacks["value"].get<int>() == 8);
+	lua.script("callbacks.Update = nil");
+	assert(!OvCore::Scripting::InvokeLuaCallback(callbacks, "Update", 1));
+	assert(lua_gettop(lua.lua_state()) == callbackTop);
+
+	// Nested invocation must restore only its own stack frame.
+	lua["nested"] = [&callbacks]() {
+		auto error = OvCore::Scripting::InvokeLuaCallback(callbacks, "Meta", 2);
+		assert(!error);
+	};
+	lua.script("function callbacks:Nested() nested() end");
+	assert(!OvCore::Scripting::InvokeLuaCallback(callbacks, "Nested"));
+	assert(callbacks["value"].get<int>() == 10);
+	assert(lua_gettop(lua.lua_state()) == callbackTop);
+
+	if (std::getenv("OVERLOAD_BENCHMARK"))
+	{
+		lua.script("bench = { Update = function(self, n) self.value = n end }");
+		sol::table bench = lua["bench"];
+		constexpr int iterations = 200000;
+		using Clock = std::chrono::steady_clock;
+		auto measure = [&](bool optimized, const char* name) {
+			const auto start = Clock::now();
+			for (int i = 0; i < iterations; ++i)
+			{
+				if (optimized)
+				{
+					if (OvCore::Scripting::InvokeLuaCallback(bench, name, 1)) std::abort();
+				}
+				else
+				{
+					sol::object callback = bench[name];
+					if (callback.valid())
+					{
+						sol::protected_function function = callback;
+						auto result = function.call(bench, 1);
+						if (!result.valid()) std::abort();
+					}
+				}
+			}
+			return std::chrono::duration<double, std::nano>(Clock::now() - start).count() / iterations;
+		};
+		for (const char* name : {"Update", "Missing"})
+		{
+			std::array<double, 5> oldTimes{}, newTimes{};
+			for (size_t i = 0; i < oldTimes.size(); ++i)
+			{
+				oldTimes[i] = measure(false, name);
+				newTimes[i] = measure(true, name);
+			}
+			std::sort(oldTimes.begin(), oldTimes.end());
+			std::sort(newTimes.begin(), newTimes.end());
+			std::cout << "Callback " << name << ": previous " << oldTimes[2]
+				<< " ns, optimized " << newTimes[2] << " ns (median of 5)\n";
+		}
+	}
 
 	OvCore::Scripting::LuaScriptCache cache;
 	std::string error;
