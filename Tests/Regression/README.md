@@ -2,6 +2,8 @@
 
 On Linux, from the repository root:
 
+- `Tests/Regression/run-component-benchmark.sh` compares the old and new lookup loops on an isolated eight-component fixture; results depend on compiler, hardware, and workload and do not represent whole-engine performance.
+- `Tests/Regression/run-event.sh` checks event dispatch, listener mutation, nesting, exceptions and copying. Events are single-threaded; callbacks run in registration order, and listeners added during dispatch are deferred until the next invocation (including nested invocations).
 - `Tests/Regression/run-utilities.sh` checks file-type round trips, size units, and POSIX shell argument quoting.
 - `Tests/Regression/run-file-dialog.sh` uses a fake `zenity` to verify that special characters reach the dialog literally and are not executed.
 - `Tests/Regression/run-lua.sh` compiles Lua 5.5.1, the actual math bindings and the script cache, then tests sol2 calls, callback dispatch (including dynamic methods), coroutines, GC and reload/error handling. Set `OVERLOAD_BENCHMARK=1` to compare callback dispatch against the previous implementation.

@@ -12,9 +12,26 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 
 namespace
 {
+struct OtherBase { virtual ~OtherBase() = default; int padding = 0; };
+struct MoveOnlyComponent : OtherBase, OvCore::ECS::Components::AComponent
+{
+    MoveOnlyComponent(OvCore::ECS::Actor& owner, std::unique_ptr<int> value)
+        : AComponent(owner), value(std::move(value)) {}
+    void OnAwake() override { ++lifecycle; }
+    void OnEnable() override { ++lifecycle; }
+    void OnStart() override { ++lifecycle; }
+    int lifecycle = 0;
+    std::string GetName() override { return "MoveOnly"; }
+    std::string GetTypeName() override { return "MoveOnly"; }
+    void OnInspector(OvUI::Internal::WidgetContainer&) override {}
+    void OnSerialize(tinyxml2::XMLDocument&, tinyxml2::XMLNode*) override {}
+    void OnDeserialize(tinyxml2::XMLDocument&, tinyxml2::XMLNode*) override {}
+    std::unique_ptr<int> value;
+};
 void WriteWave(const std::filesystem::path& path, unsigned frames)
 {
     std::ofstream out(path, std::ios::binary);
@@ -79,11 +96,20 @@ int main()
         floorBody.SetKinematic(true);
         auto& actor = scene.CreateActor("box");
         actor.transform.SetLocalPosition({0, 3, 0});
+        assert(actor.GetComponent<MoveOnlyComponent>() == nullptr);
+        auto& custom = actor.AddComponent<MoveOnlyComponent>(std::make_unique<int>(42));
+        assert(*custom.value == 42 && actor.GetComponent<MoveOnlyComponent>() == &custom);
+        assert(&actor.AddComponent<MoveOnlyComponent>(std::make_unique<int>(9)) == &custom);
+        assert(actor.RemoveComponent<MoveOnlyComponent>());
+        assert(actor.GetComponent<MoveOnlyComponent>() == nullptr);
         actor.AddComponent<OvCore::ECS::Components::CPhysicalBox>();
         auto& behaviour = actor.AddBehaviour("behaviour.lua");
         assert(scripts.IsOk());
         scene.Play();
         assert(actor.GetName() == "Lua-module");
+        auto& runtimeComponent = actor.AddComponent<MoveOnlyComponent>(std::make_unique<int>(7));
+        assert(runtimeComponent.lifecycle == 3 && *runtimeComponent.value == 7);
+        assert(actor.RemoveComponent<MoveOnlyComponent>());
         for (int i = 0; i < 180; ++i)
             physics.Update(OvPhysics::Core::PhysicsEngine::FixedTimeStep,
                 [&](float dt) { scene.FixedUpdate(dt); });

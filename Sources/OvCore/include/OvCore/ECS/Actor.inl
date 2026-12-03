@@ -7,6 +7,7 @@
 #pragma once
 
 #include "OvCore/ECS/Actor.h"
+#include <utility>
 
 namespace OvCore::ECS
 {
@@ -17,14 +18,15 @@ namespace OvCore::ECS
 
 		if (auto found = GetComponent<T>(); !found)
 		{
-			m_components.push_back(std::make_shared<T>(*this, p_args...));
-			T& instance = *dynamic_cast<T*>(m_components.back().get());
+			auto component = std::make_shared<T>(*this, std::forward<Args>(p_args)...);
+			T& instance = *component;
+			m_components.push_back(std::move(component));
 			ComponentAddedEvent.Invoke(instance);
 			if (m_playing && !m_sleeping && IsActive())
 			{
-				reinterpret_cast<OvCore::ECS::Components::AComponent&>(instance).OnAwake();
-				reinterpret_cast<OvCore::ECS::Components::AComponent&>(instance).OnEnable();
-				reinterpret_cast<OvCore::ECS::Components::AComponent&>(instance).OnStart();
+				static_cast<OvCore::ECS::Components::AComponent&>(instance).OnAwake();
+				static_cast<OvCore::ECS::Components::AComponent&>(instance).OnEnable();
+				static_cast<OvCore::ECS::Components::AComponent&>(instance).OnStart();
 			}
 			return instance;
 		}
@@ -61,15 +63,10 @@ namespace OvCore::ECS
 	{
 		static_assert(std::is_base_of<Components::AComponent, T>::value, "T should derive from AComponent");
 
-		std::shared_ptr<T> result(nullptr);
-
-		for (auto it = m_components.begin(); it != m_components.end(); ++it)
+		for (const auto& component : m_components)
 		{
-			result = std::dynamic_pointer_cast<T>(*it);
-			if (result)
-			{
-				return result.get();
-			}
+			if (auto* result = dynamic_cast<T*>(component.get()))
+				return result;
 		}
 
 		return nullptr;

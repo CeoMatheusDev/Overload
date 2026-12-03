@@ -8,72 +8,56 @@
 
 #include <cstdint>
 #include <functional>
+#include <list>
+#include <stdexcept>
+#include <utility>
 
 namespace OvTools::Eventing
 {
-	/**
-	* The ID of a listener (Registered callback).
-	* This value is needed to remove a listener from an event
-	*/
 	using ListenerID = uint64_t;
 
 	/**
-	* A simple event that contains a set of function callbacks. These functions will be called on invoke
+	* A single-threaded event. Listeners run in registration order.
+	* Listeners added during an invocation run on the next invocation; listeners
+	* removed before their turn are skipped. Nested invocations are supported.
+	* The Event itself must outlive every invocation and must not be moved or
+	* destroyed while one of its callbacks is running. Assignment to a dispatching
+	* event or moving from one throws std::logic_error.
 	*/
 	template<class... ArgTypes>
 	class Event
 	{
 	public:
-		/**
-		* Simple shortcut for a generic function without return value
-		*/
 		using Callback = std::function<void(ArgTypes...)>;
 
-		/**
-		* Add a function callback to this event
-		* Also return the ID of the new listener (You should store the returned ID if you want to remove the listener later)
-		* @param p_call
-		*/
+		Event() = default;
+		Event(const Event& p_other);
+		Event(Event&& p_other);
+		Event& operator=(const Event& p_other);
+		Event& operator=(Event&& p_other);
+
 		ListenerID AddListener(Callback p_callback);
-
-		/**
-		* Add a function callback to this event
-		* Also return the ID of the new listener (You should store the returned ID if you want to remove the listener later)
-		* @param p_call
-		*/
 		ListenerID operator+=(Callback p_callback);
-
-		/**
-		* Remove a function callback to this event using a Listener (Created when calling AddListener)
-		* @param p_listener
-		*/
 		bool RemoveListener(ListenerID p_listenerID);
-
-		/**
-		* Remove a function callback to this event using a Listener (Created when calling AddListener)
-		* @param p_listener
-		*/
 		bool operator-=(ListenerID p_listenerID);
-
-		/**
-		* Remove every listeners to this event
-		*/
 		void RemoveAllListeners();
-
-		/**
-		* Return the number of callback registered
-		*/
 		uint64_t GetListenerCount();
-
-		/**
-		* Call every callbacks attached to this event
-		* @param p_args (Variadic)
-		*/
+		uint64_t GetListenerCount() const;
 		void Invoke(ArgTypes... p_args);
 
 	private:
-		std::unordered_map<ListenerID, Callback>	m_callbacks;
-		ListenerID									m_availableListenerID = 0;
+		struct Listener
+		{
+			ListenerID id;
+			Callback callback;
+			bool active = true;
+		};
+		void FinishInvoke();
+
+		std::list<Listener> m_callbacks;
+		ListenerID m_availableListenerID = 0;
+		uint64_t m_listenerCount = 0;
+		uint32_t m_dispatchDepth = 0;
 	};
 }
 
