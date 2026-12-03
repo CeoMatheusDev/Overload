@@ -23,8 +23,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang pkg-config libgl1-mesa-dev libx11-dev libxcursor-dev libxrandr-dev libxinerama-dev libxi-dev
           python -m pip install meson==1.12.1 ninja==1.13.2
-      - name: Test staging
-        run: python Tests/Build/test_staging.py
+      - name: Test Meson install layout
+        run: sh Tests/Build/test-install.sh
+      - name: Test build orchestration
+        run: sh Tests/Build/test-orchestration.sh
       - name: Build and stage
         env:
           CC: clang

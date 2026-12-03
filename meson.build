@@ -89,5 +89,19 @@ endif
 exe_options = {'include_directories': inc, 'link_whole': sdk_libs + vendor_libs,
   'dependencies': platform_deps, 'link_args': platform_args,
   'win_subsystem': windows and get_option('buildtype') != 'debug' ? 'windows' : 'console'}
-game = executable('OvGame', game_sources, kwargs: exe_options)
-editor = executable('OvEditor', editor_sources, kwargs: exe_options)
+stage_config = 'Release'
+if get_option('publish')
+  stage_config = 'Publish'
+elif get_option('buildtype') == 'debug'
+  stage_config = 'Debug'
+endif
+game = executable('OvGame', game_sources, install: true, install_dir: 'Builder' / stage_config, kwargs: exe_options)
+editor = executable('OvEditor', editor_sources, install: true, install_dir: '.', kwargs: exe_options)
+
+# A separate prefix per build configuration creates a portable editor directory.
+install_subdir('Resources/Engine', install_dir: 'Data')
+install_subdir('Resources/Editor', install_dir: 'Data')
+install_data('Sources/OvEditor/layout.ini', install_dir: 'Config', rename: 'layout.default.ini')
+if windows
+  install_data('Tools/tracy-profiler.exe', install_dir: 'Tools')
+endif
