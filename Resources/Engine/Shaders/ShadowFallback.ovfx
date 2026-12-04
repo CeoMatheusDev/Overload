@@ -28,5 +28,5 @@ void main()
 
 void main()
 {
-    gl_FragDepth = gl_FragCoord.z;
+    // Depth is written by the fixed pipeline. Writing gl_FragDepth manually would disable early-Z.
 }

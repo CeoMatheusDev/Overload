@@ -133,7 +133,7 @@ float CalculateAttenuation(vec3 lightPos, vec3 fragPos, float constant, float li
 {
     const float distance = length(lightPos - fragPos);
     const float attenuation = constant + linear * distance + quadratic * (distance * distance);
-    return 1.0 / attenuation;
+    return 1.0 / max(attenuation, 0.00001);
 }
 
 LightContribution CalculatePointLightContribution(PointLight light, vec3 fragPos)
@@ -151,8 +151,8 @@ LightContribution CalculateDirectionalLightContribution(DirectionalLight light, 
     
     float lightCoeff = light.intensity;
     
-    // Apply shadow if enabled
-    if (light.hasShadow)
+    // Apply shadow if enabled (back faces receive no light, so skip the shadow lookup)
+    if (light.hasShadow && dot(N, L) > 0.0)
     {
         vec4 fragPosLightSpace = lightSpaceMatrix * vec4(fragPos, 1.0);
         float shadow = CalculateShadow(fragPosLightSpace, shadowMap, N, light.direction);
@@ -172,9 +172,8 @@ LightContribution CalculateSpotLightContribution(SpotLight light, vec3 fragPos)
     // Calculate spot intensity
     const float cutOff = cos(radians(light.innerCutoff));
     const float outerCutOff = cos(radians(light.outerCutoff));
-    const vec3 lightDirection = normalize(light.position - fragPos);
-    const float theta = dot(lightDirection, normalize(-light.direction));
-    const float epsilon = cutOff - outerCutOff;
+    const float theta = dot(L, normalize(-light.direction));
+    const float epsilon = max(cutOff - outerCutOff, 0.0001); // Avoids 0/0 on hard-edged spots
     const float spotIntensity = clamp((theta - outerCutOff) / epsilon, 0.0, 1.0);
     
     const vec3 radiance = light.color * light.intensity * attenuation * spotIntensity;

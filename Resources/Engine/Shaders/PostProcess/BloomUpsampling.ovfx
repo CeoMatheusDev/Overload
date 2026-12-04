@@ -23,7 +23,10 @@ uniform float _FilterRadius;
 
 void main()
 {
-    float x = _FilterRadius;
+    // _FilterRadius is relative to the texture height. The horizontal offset is
+    // corrected by the aspect ratio, so the blur stays circular.
+    const vec2 inputSize = vec2(textureSize(_InputTexture, 0));
+    float x = _FilterRadius * inputSize.y / inputSize.x;
     float y = _FilterRadius;
 
     // Take 9 samples around current texel:

@@ -20,16 +20,28 @@ out vec4 FRAGMENT_COLOR;
 
 uniform sampler2D _InputTexture;
 
+const float EDGE_THRESHOLD = 0.125;      // Minimum contrast, relative to the local maximum luma
+const float EDGE_THRESHOLD_MIN = 0.0312; // Minimum absolute contrast (skips dark areas)
+const float REDUCE_MUL = 1.0 / 8.0;
+const float REDUCE_MIN = 1.0 / 128.0;
+const float SPAN_MAX = 8.0;              // Maximum blur span, in pixels
+
+// Clamps to the outermost texel centers, so screen edges never blend with the texture border color
+vec3 sampleColor(sampler2D tex, vec2 uv, vec2 pixelSize)
+{
+    return texture(tex, clamp(uv, 0.5 * pixelSize, 1.0 - 0.5 * pixelSize)).rgb;
+}
+
 vec3 applyFXAA(sampler2D tex, vec2 uv)
 {
     vec2 resolution = vec2(textureSize(tex, 0));
     vec2 pixelSize = 1.0 / resolution;
 
     // Sample the neighborhood pixels
-    vec3 rgbNW = texture(tex, uv + vec2(-1.0, -1.0) * pixelSize).rgb;
-    vec3 rgbNE = texture(tex, uv + vec2(1.0, -1.0) * pixelSize).rgb;
-    vec3 rgbSW = texture(tex, uv + vec2(-1.0, 1.0) * pixelSize).rgb;
-    vec3 rgbSE = texture(tex, uv + vec2(1.0, 1.0) * pixelSize).rgb;
+    vec3 rgbNW = sampleColor(tex, uv + vec2(-1.0, -1.0) * pixelSize, pixelSize);
+    vec3 rgbNE = sampleColor(tex, uv + vec2(1.0, -1.0) * pixelSize, pixelSize);
+    vec3 rgbSW = sampleColor(tex, uv + vec2(-1.0, 1.0) * pixelSize, pixelSize);
+    vec3 rgbSE = sampleColor(tex, uv + vec2(1.0, 1.0) * pixelSize, pixelSize);
     vec3 rgbM  = texture(tex, uv).rgb;
 
     // Luminance (perceived brightness)
@@ -45,8 +57,8 @@ vec3 applyFXAA(sampler2D tex, vec2 uv)
     float lumaRange = lumaMax - lumaMin;
 
     // Threshold for edge detection
-    if (lumaRange < 0.1)
-    { 
+    if (lumaRange < max(EDGE_THRESHOLD_MIN, lumaMax * EDGE_THRESHOLD))
+    {
         return rgbM; // No significant edge, return original
     }
 
@@ -56,19 +68,20 @@ vec3 applyFXAA(sampler2D tex, vec2 uv)
     dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
 
     // Normalize the direction
-    float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.25, 0.0001);
+    float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.25 * REDUCE_MUL, REDUCE_MIN);
     float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
-    dir = clamp(dir * rcpDirMin, -pixelSize, pixelSize);
+    // Clamp the span in pixels first, then convert to UV units
+    dir = clamp(dir * rcpDirMin, -SPAN_MAX, SPAN_MAX) * pixelSize;
 
     // Final FXAA sampling
     vec3 rgbA = 0.5 * (
-        texture(tex, uv + dir * (1.0 / 3.0 - 0.5)).rgb +
-        texture(tex, uv + dir * (2.0 / 3.0 - 0.5)).rgb
+        sampleColor(tex, uv + dir * (1.0 / 3.0 - 0.5), pixelSize) +
+        sampleColor(tex, uv + dir * (2.0 / 3.0 - 0.5), pixelSize)
     );
 
     vec3 rgbB = rgbA * 0.5 + 0.25 * (
-        texture(tex, uv + dir * -0.5).rgb +
-        texture(tex, uv + dir *  0.5).rgb
+        sampleColor(tex, uv + dir * -0.5, pixelSize) +
+        sampleColor(tex, uv + dir * 0.5, pixelSize)
     );
 
     // Choose between original and anti-aliased

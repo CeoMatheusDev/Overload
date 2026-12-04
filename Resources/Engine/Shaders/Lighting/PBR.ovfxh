@@ -31,7 +31,7 @@ float GeometrySchlickGGX(float NdotV, float roughness)
 
 vec3 FresnelSchlick(float cosTheta, vec3 F0)
 {
-    return F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
+    return F0 + (1.0 - F0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
 }
 
 float GeometrySmith(vec3 N, vec3 V, vec3 L, float roughness)
@@ -50,11 +50,18 @@ vec3 CalculateBRDF(LightContribution lightContrib, vec3 V, vec3 N, vec3 albedo, 
     const vec3 radiance = lightContrib.radiance;
     const vec3 L = lightContrib.L;
 
+    const float NdotL = max(dot(N, L), 0.0);
+
+    // Surfaces facing away from the light, or unlit (shadow, spot cone) get no contribution
+    if (NdotL <= 0.0 || all(lessThanEqual(radiance, vec3(0.0))))
+    {
+        return vec3(0.0);
+    }
+
     const vec3 H = normalize(V + L);
     
     // Cook-Torrance BRDF components
     const float NDF = DistributionGGX(N, H, roughness);
-    const float G = GeometrySmith(N, V, L, roughness);
     const float cosTheta = clamp(dot(H, V), 0.0, 1.0);
     const vec3 F = FresnelSchlick(cosTheta, F0);
     
@@ -64,11 +71,13 @@ vec3 CalculateBRDF(LightContribution lightContrib, vec3 V, vec3 N, vec3 albedo, 
     kD *= 1.0 - metallic;
     
     // BRDF calculation
-    const vec3 numerator = NDF * G * F;
-    const float denominator = 4.0 * max(dot(N, V), 0.0) * max(dot(N, L), 0.0);
-    const vec3 specular = numerator / max(denominator, 0.001);
-    
-    const float NdotL = max(dot(N, L), 0.0);
+    // Visibility term: G / (4 * NdotV * NdotL), with the numerators cancelled out
+    // analytically. This avoids clamping the denominator, which darkened grazing angles.
+    const float k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+    const float NdotV = max(dot(N, V), 0.0);
+    const float visibility = 0.25 / ((NdotV * (1.0 - k) + k) * (NdotL * (1.0 - k) + k));
+    const vec3 specular = NDF * visibility * F;
+
     return (kD * albedo / PI + specular) * radiance * NdotL;
 }
 

@@ -13,24 +13,40 @@ float CalculateShadowFalloff(vec3 projCoords, float intensity)
 }
 
 // PCF (Percentage-Closer Filtering) shadows => AKA Soft Shadows
+// Equivalent to a 3x3 grid of bilinearly filtered depth comparisons: smooth
+// penumbra transitions using only 4 texture fetches (textureGather) over 4x4 texels.
 float CalculateSoftShadow(sampler2D shadowMap, vec3 projCoords, float bias, float texelSize)
 {
-    const int range = 1;
-    const float invSamples = 1.0 / pow((range * 2 + 1), 2);
+    const vec2 texelPos = projCoords.xy / texelSize - 0.5;
+    const vec2 base = floor(texelPos);
+    const vec2 f = texelPos - base;
+    const float reference = projCoords.z - bias;
+
+    // Per-axis weights of the 4 texels covered by the kernel
+    const vec4 wx = vec4(1.0 - f.x, 1.0, 1.0, f.x);
+    const vec4 wy = vec4(1.0 - f.y, 1.0, 1.0, f.y);
 
     float shadow = 0.0;
 
-    for (int x = -range; x <= range; ++x)
+    for (int y = 0; y < 4; y += 2)
     {
-        for (int y = -range; y <= range; ++y)
+        for (int x = 0; x < 4; x += 2)
         {
-            const vec2 offset = vec2(x, y) * texelSize;
-            const vec3 offsettedProjCoords = vec3(projCoords.xy + offset, projCoords.z);
-            shadow += SampleShadow(shadowMap, offsettedProjCoords, bias);
+            const vec2 uv = (base + vec2(x, y)) * texelSize;
+            // 1.0 where the texel occludes the fragment
+            const vec4 occluded = 1.0 - step(vec4(reference), textureGather(shadowMap, uv));
+            // textureGather order: (x0,y1), (x1,y1), (x1,y0), (x0,y0)
+            const vec4 weights = vec4(
+                wx[x] * wy[y + 1],
+                wx[x + 1] * wy[y + 1],
+                wx[x + 1] * wy[y],
+                wx[x] * wy[y]
+            );
+            shadow += dot(occluded, weights);
         }
     }
 
-    return shadow * invSamples;
+    return shadow / 9.0;
 }
 
 // Default shadow calculation
@@ -43,7 +59,10 @@ float CalculateShadowBias(vec3 normal, vec3 lightDir, float texelSize)
 {
     const float bias = 0.001;
     const float k = bias * (texelSize * 8096);
-    return max(k * (1.0 - dot(normal, lightDir)), k);
+    // lightDir is the direction the light travels, hence the negation
+    const float NdotL = clamp(dot(normalize(normal), -lightDir), 0.0, 1.0);
+    // The bias grows with the slope: grazing angles are the most prone to shadow acne
+    return k * mix(4.0, 2.0, NdotL);
 }
 
 float CalculateShadow(vec4 fragPosLightSpace, sampler2D shadowMap, vec3 normal, vec3 lightDir)

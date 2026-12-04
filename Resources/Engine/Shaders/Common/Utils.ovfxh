@@ -64,9 +64,21 @@ vec2 ApplyParallaxOcclusionMapping(vec2 texCoords, sampler2D heightMap, vec3 tan
     const vec2 P = viewDir.xy / viewDir.z * heightScale; 
     const vec2 deltaTexCoords = P / numLayers;
   
+    // Implicit derivatives are undefined inside non-uniform loops, so they are
+    // computed once here to keep mip selection stable. This file is also included
+    // by vertex shaders, where derivatives don't exist: fragment shaders opt in
+    // by defining OV_FRAGMENT_STAGE before including it.
+#if defined(OV_FRAGMENT_STAGE)
+    const vec2 dx = dFdx(texCoords);
+    const vec2 dy = dFdy(texCoords);
+    #define OV_SAMPLE_HEIGHT(uv) textureGrad(heightMap, uv, dx, dy).r
+#else
+    #define OV_SAMPLE_HEIGHT(uv) texture(heightMap, uv).r
+#endif
+
     // get initial values
     vec2 currentTexCoords = texCoords;
-    float currentDepthMapValue = 1.0 - texture(heightMap, currentTexCoords).r;
+    float currentDepthMapValue = 1.0 - OV_SAMPLE_HEIGHT(currentTexCoords);
     float currentLayerDepth = 0.0;
       
     while(currentLayerDepth < currentDepthMapValue)
@@ -74,7 +86,7 @@ vec2 ApplyParallaxOcclusionMapping(vec2 texCoords, sampler2D heightMap, vec3 tan
         // shift texture coordinates along direction of P
         currentTexCoords -= deltaTexCoords;
         // get depthmap value at current texture coordinates
-        currentDepthMapValue = 1.0 - texture(heightMap, currentTexCoords).r;
+        currentDepthMapValue = 1.0 - OV_SAMPLE_HEIGHT(currentTexCoords);
         // get depth of next layer
         currentLayerDepth += layerDepth;
     }
@@ -84,13 +96,15 @@ vec2 ApplyParallaxOcclusionMapping(vec2 texCoords, sampler2D heightMap, vec3 tan
 
     // get depth after and before collision for linear interpolation
     const float afterDepth  = currentDepthMapValue - currentLayerDepth;
-    const float beforeDepth = 1.0 - texture(heightMap, prevTexCoords).r - currentLayerDepth + layerDepth;
+    const float beforeDepth = 1.0 - OV_SAMPLE_HEIGHT(prevTexCoords) - currentLayerDepth + layerDepth;
  
     // interpolation of texture coordinates
-    const float weight = afterDepth / (afterDepth - beforeDepth);
+    const float depthDelta = afterDepth - beforeDepth;
+    const float weight = depthDelta != 0.0 ? afterDepth / depthDelta : 0.0;
     const vec2 finalTexCoords = prevTexCoords * weight + currentTexCoords * (1.0 - weight);
 
     return finalTexCoords;
+#undef OV_SAMPLE_HEIGHT
 }
 
 bool IsParallaxOutOfBounds(vec2 texCoords, vec2 tiling, vec2 offset, mat4 projectionMatrix)

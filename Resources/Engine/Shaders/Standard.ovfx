@@ -47,7 +47,7 @@ void main()
 
     vs_out.FragPos = vec3(modelMatrix * vec4(geo_Pos, 1.0));
     vs_out.TexCoords = geo_TexCoords;
-    vs_out.Normal = normalize(mat3(transpose(inverse(modelMatrix))) * geo_Normal);
+    vs_out.Normal = normalize(transpose(inverse(mat3(modelMatrix))) * geo_Normal);
     vs_out.TBN = ConstructTBN(modelMatrix, geo_Normal, geo_Tangent, geo_Bitangent);
 
 #if defined(PARALLAX_MAPPING)
@@ -61,6 +61,8 @@ void main()
 
 #shader fragment
 #version 450 core
+
+#define OV_FRAGMENT_STAGE // Enables the fragment-only code paths of the includes
 
 #if defined(REFLECTION_PASS)
 // Disable IBL for the reflection capture pass, otherwise reflective objects will

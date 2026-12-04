@@ -88,7 +88,9 @@ void main()
 {
     const float averageLuminance = textureLod(_LuminanceTexture, vec2(0.5), textureQueryLevels(_LuminanceTexture) - 1).r;
     const float newExposure = CalculateExposureMultiplier(averageLuminance, _MinLuminanceEV, _MaxLuminanceEV, _ExposureCompensationEV);
-    const float previousExposure = max(texture(_InputTexture, vec2(0.5)).r, 0.0001);
+    float previousExposure = texture(_InputTexture, vec2(0.5)).r;
+    // Recover from an invalid history value instead of propagating it forever
+    previousExposure = (isnan(previousExposure) || isinf(previousExposure)) ? newExposure : max(previousExposure, EPSILON);
     const float interpolatedExposure = InterpolateExposure(newExposure, previousExposure);
     FRAGMENT_COLOR = vec4(vec3(interpolatedExposure), 1.0);
 }

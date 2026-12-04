@@ -25,7 +25,9 @@ const float EPSILON = 0.0001;
 
 float luminance(vec3 v)
 {
-    return max(dot(v, vec3(0.2126, 0.7152, 0.0722)), EPSILON);
+    const float l = dot(v, vec3(0.2126, 0.7152, 0.0722));
+    // A single NaN/Inf pixel would otherwise poison the average (and the exposure history)
+    return (isnan(l) || isinf(l)) ? EPSILON : max(l, EPSILON);
 }
 
 float remapStrength(float userStrength)
