@@ -137,25 +137,34 @@ bool OvCore::SceneSystem::Scene::IsPlaying() const
 void OvCore::SceneSystem::Scene::Update(float p_deltaTime)
 {
 	ZoneScoped;
-	auto actors = m_actors;
-	std::for_each(actors.begin(), actors.end(), std::bind(std::mem_fn(&ECS::Actor::OnUpdate), std::placeholders::_1, p_deltaTime));
-	for (auto* actor : actors) actor->ProcessBehaviourRemovals();
+	m_updateActors.assign(m_actors.begin(), m_actors.end());
+	for (auto* actor : m_updateActors)
+	{
+		actor->OnUpdate(p_deltaTime);
+		actor->ProcessBehaviourRemovals();
+	}
 }
 
 void OvCore::SceneSystem::Scene::FixedUpdate(float p_deltaTime)
 {
 	ZoneScoped;
-	auto actors = m_actors;
-	std::for_each(actors.begin(), actors.end(), std::bind(std::mem_fn(&ECS::Actor::OnFixedUpdate), std::placeholders::_1, p_deltaTime));
-	for (auto* actor : actors) actor->ProcessBehaviourRemovals();
+	m_updateActors.assign(m_actors.begin(), m_actors.end());
+	for (auto* actor : m_updateActors)
+	{
+		actor->OnFixedUpdate(p_deltaTime);
+		actor->ProcessBehaviourRemovals();
+	}
 }
 
 void OvCore::SceneSystem::Scene::LateUpdate(float p_deltaTime)
 {
 	ZoneScoped;
-	auto actors = m_actors;
-	std::for_each(actors.begin(), actors.end(), std::bind(std::mem_fn(&ECS::Actor::OnLateUpdate), std::placeholders::_1, p_deltaTime));
-	for (auto* actor : actors) actor->ProcessBehaviourRemovals();
+	m_updateActors.assign(m_actors.begin(), m_actors.end());
+	for (auto* actor : m_updateActors)
+	{
+		actor->OnLateUpdate(p_deltaTime);
+		actor->ProcessBehaviourRemovals();
+	}
 }
 
 OvCore::ECS::Actor& OvCore::SceneSystem::Scene::CreateActor()

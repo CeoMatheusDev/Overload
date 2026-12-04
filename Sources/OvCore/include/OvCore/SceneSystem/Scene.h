@@ -242,6 +242,7 @@ namespace OvCore::SceneSystem
 		bool m_isPlaying = false;
 		bool m_batchActorCreation = false;
 		std::vector<ECS::Actor*> m_actors;
+		std::vector<ECS::Actor*> m_updateActors;
 		std::vector<std::reference_wrapper<ECS::Actor>> m_batchCreatedActors;
 
 		FastAccessComponents m_fastAccessComponents;
