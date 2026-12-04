@@ -13,13 +13,13 @@
 #include <OvCore/Rendering/EngineBufferRenderFeature.h>
 #include <OvCore/Rendering/EngineDrawableDescriptor.h>
 #include <OvCore/Rendering/ShadowRenderPass.h>
+#include <OvCore/Rendering/ShadowLight.h>
 #include <OvCore/Rendering/SkinningUtils.h>
 #include <OvCore/ResourceManagement/ShaderManager.h>
 
 #include <OvRendering/Features/LightingRenderFeature.h>
 #include <OvRendering/Utils/Profiling.h>
 
-constexpr uint8_t kMaxShadowMaps = 1;
 const std::string kShadowPassName = "SHADOW_PASS";
 const std::string kSkinningFeatureName = std::string{ OvCore::Rendering::SkinningUtils::kFeatureName };
 
@@ -53,36 +53,16 @@ void OvCore::Rendering::ShadowRenderPass::Draw(OvRendering::Data::PipelineState 
 
 	auto pso = m_renderer.CreatePipelineState();
 
-	uint8_t lightIndex = 0;
-
-	for (auto lightReference : lightingDescriptor.lights)
+	if (auto* light = SelectShadowLight(lightingDescriptor.lights))
 	{
-		auto& light = lightReference.get();
-
-		if (light.castShadows)
-		{
-			if (lightIndex < kMaxShadowMaps)
-			{
-				if (light.type == OvRendering::Settings::ELightType::DIRECTIONAL)
-				{
-					light.PrepareForShadowRendering(frameDescriptor);
-
-					engineBufferRenderFeature.SetCamera(light.shadowCamera.value());
-
-					light.shadowBuffer->Bind();
-					m_renderer.SetViewport(0, 0, light.shadowMapResolution, light.shadowMapResolution);
-					m_renderer.Clear(true, true, true);
-					_DrawShadows(pso, scene);
-					light.shadowBuffer->Unbind();
-
-					engineBufferRenderFeature.SetCamera(frameDescriptor.camera.value());
-				}
-				else
-				{
-					// Other light types not supported!
-				}
-			}
-		}
+		light->PrepareForShadowRendering(frameDescriptor);
+		engineBufferRenderFeature.SetCamera(light->shadowCamera.value());
+		light->shadowBuffer->Bind();
+		m_renderer.SetViewport(0, 0, light->shadowMapResolution, light->shadowMapResolution);
+		m_renderer.Clear(true, true, true);
+		_DrawShadows(pso, scene);
+		light->shadowBuffer->Unbind();
+		engineBufferRenderFeature.SetCamera(frameDescriptor.camera.value());
 	}
 
 	if (auto output = frameDescriptor.outputBuffer)

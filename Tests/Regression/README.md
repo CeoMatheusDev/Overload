@@ -2,6 +2,7 @@
 
 On Linux, from the repository root:
 
+- `Tests/Regression/run-drawable-benchmark.sh` compares copying and moving actual descriptor-bearing drawables using a synthetic CPU workload; it does not measure GPU work or game FPS.
 - `Tests/Regression/run-frustum-c.sh` compiles the frustum kernels as strict C17 and compares cube classification to the prior algorithm, including boundaries, non-finite values and randomized planes. The scene integration test checks the C++ wrapper.
 - `Tests/Regression/run-frustum-benchmark.sh` checks the C++ wrapper against the old C++ implementation near boundaries, then compares their performance on mixed inputs. Results vary with compiler and hardware and are not whole-engine frame-rate measurements. The engine currently has no internal callers of the cube test; its normal mesh culling uses bounding spheres.
 - `Tests/Regression/run-component-benchmark.sh` compares the old and new lookup loops on an isolated eight-component fixture; results depend on compiler, hardware, and workload and do not represent whole-engine performance.
@@ -19,6 +20,6 @@ These focused tests do not replace a full editor/game build or scene and Lua int
 
 The Debug Meson option `-Dintegration_tests=true` enables the `scene-lua-physics` test. It runs an actual scene, Lua behaviour lifecycle, module loading, and Bullet collision callbacks; use `meson test -C <build-directory> --print-errorlogs`.
 
-The Debug option `-Dgraphics_tests=true` enables the `graphics-render` test, which requires a display with OpenGL 4.5. It compiles a shader, renders a triangle, and checks the resulting pixel.
+The Debug option `-Dgraphics_tests=true` enables the `graphics-render` test, which requires a display with OpenGL 4.5. It compiles a shader, renders a triangle, checks the resulting pixel, and repeatedly reloads a real OBJ while checking that replaced GPU mesh objects are deleted and failed reloads preserve the model; it also executes the shadow pass with multiple lights and verifies that only the first eligible directional light is rendered (the shader still supports one shadow map).
 
 Set `OVERLOAD_AUDIO_DEVICE=1` for `run-audio.sh` to additionally test playback through the default audio device. Without it, the test explicitly uses the offline mixer and does not test audible output.

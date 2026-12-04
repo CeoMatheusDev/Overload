@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -992,14 +993,16 @@ namespace
 
 		for (uint32_t i = 0; i < p_node->mNumMeshes; ++i)
 		{
-			if (OvRendering::Resources::Mesh* result = ProcessMesh(
+			std::unique_ptr<OvRendering::Resources::Mesh> result(ProcessMesh(
 				nodeTransform,
 				p_scene->mMeshes[p_node->mMeshes[i]],
 				p_skeleton,
 				p_nodeIndexByPointer
-			))
+			));
+			if (result)
 			{
-				p_meshes.push_back(result); // The model will handle mesh destruction
+				p_meshes.push_back(result.get()); // The model takes ownership after insertion succeeds.
+				result.release();
 			}
 		}
 

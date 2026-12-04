@@ -2,6 +2,7 @@
 #include <OvCore/ECS/Components/CPhysicalBox.h>
 #include <OvCore/Global/ServiceLocator.h>
 #include <OvCore/ResourceManagement/SoundManager.h>
+#include <OvCore/Rendering/ShadowLight.h>
 #include <soloud_wav.h>
 #include <OvCore/SceneSystem/Scene.h>
 #include <OvCore/Scripting/ScriptEngine.h>
@@ -48,6 +49,19 @@ void WriteWave(const std::filesystem::path& path, unsigned frames)
 
 int main()
 {
+    using OvRendering::Entities::Light;
+    using OvRendering::Settings::ELightType;
+    Light point, first, second;
+    point.type = ELightType::POINT; point.castShadows = true;
+    first.type = second.type = ELightType::DIRECTIONAL;
+    first.castShadows = second.castShadows = true;
+    std::vector<std::reference_wrapper<Light>> lights{point, first, second};
+    assert(OvCore::Rendering::SelectShadowLight(lights) == &first);
+    first.castShadows = false;
+    assert(OvCore::Rendering::SelectShadowLight(lights) == &second);
+    second.castShadows = false;
+    assert(!OvCore::Rendering::SelectShadowLight(lights));
+    assert(!OvCore::Rendering::SelectShadowLight({}));
     OvRendering::Data::Frustum frustum;
     frustum.CalculateFrustum(OvMaths::FMatrix4::Identity);
     assert(frustum.PointInFrustum(0, 0, 0));

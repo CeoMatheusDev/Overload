@@ -6,6 +6,7 @@
 
 #include <ranges>
 #include <string>
+#include <utility>
 #include <tracy/Tracy.hpp>
 
 #include <OvCore/ECS/Components/CModelRenderer.h>
@@ -327,7 +328,7 @@ SceneRenderer::SceneDrawablesDescriptor OvCore::Rendering::SceneRenderer::ParseS
 				SkinningUtils::ApplyDescriptor(drawable, *skinnedRenderer);
 			}
 
-			result.drawables.push_back(drawable);
+			result.drawables.push_back(std::move(drawable));
 		}
 	}
 
@@ -438,7 +439,7 @@ SceneRenderer::SceneFilteredDrawablesDescriptor OvCore::Rendering::SceneRenderer
 				.order = drawableCopy.material->GetDrawOrder(),
 				.materialKey = reinterpret_cast<uintptr_t>(&drawableCopy.material.value()),
 				.distance = distanceToCamera
-			}, drawableCopy);
+			}, std::move(drawableCopy));
 		}
 		else if (drawableCopy.material->IsBlendable())
 		{
@@ -446,7 +447,7 @@ SceneRenderer::SceneFilteredDrawablesDescriptor OvCore::Rendering::SceneRenderer
 				.order = drawableCopy.material->GetDrawOrder(),
 				.materialKey = reinterpret_cast<uintptr_t>(&drawableCopy.material.value()),
 				.distance = distanceToCamera
-			}, drawableCopy);
+			}, std::move(drawableCopy));
 		}
 		else
 		{
@@ -454,7 +455,7 @@ SceneRenderer::SceneFilteredDrawablesDescriptor OvCore::Rendering::SceneRenderer
 				.order = drawableCopy.material->GetDrawOrder(),
 				.materialKey = reinterpret_cast<uintptr_t>(&drawableCopy.material.value()),
 				.distance = distanceToCamera
-			}, drawableCopy);
+			}, std::move(drawableCopy));
 		}
 	}
 

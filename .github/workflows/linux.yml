@@ -34,6 +34,7 @@ jobs:
           CXX: clang++
           JOBS: 2
         run: |
+          Tests/Regression/run-drawable-benchmark.sh
           Tests/Regression/run-frustum-c.sh
           Tests/Regression/run-frustum-benchmark.sh
           Tests/Regression/run-event.sh

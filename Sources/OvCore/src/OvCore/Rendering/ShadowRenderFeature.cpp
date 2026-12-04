@@ -8,10 +8,10 @@
 
 #include <OvCore/ECS/Components/CMaterialRenderer.h>
 #include <OvCore/Rendering/ShadowRenderFeature.h>
+#include <OvCore/Rendering/ShadowLight.h>
 #include <OvDebug/Logger.h>
 #include <OvRendering/Features/LightingRenderFeature.h>
 
-constexpr uint8_t kMaxShadowMaps = 1;
 
 OvCore::Rendering::ShadowRenderFeature::ShadowRenderFeature(
 	OvRendering::Core::CompositeRenderer& p_renderer,
@@ -37,33 +37,13 @@ void OvCore::Rendering::ShadowRenderFeature::OnBeforeDraw(OvRendering::Data::Pip
 
 	auto& lightDescriptor = m_renderer.GetDescriptor<OvRendering::Features::LightingRenderFeature::LightingDescriptor>();
 
-	uint8_t lightIndex = 0;
-
-	for (auto lightReference : lightDescriptor.lights)
+	if (const auto* light = SelectShadowLight(lightDescriptor.lights))
 	{
-		const auto& light = lightReference.get();
-
-		if (!light.castShadows) continue;
-
-		if (lightIndex >= kMaxShadowMaps)
-		{
-			OVLOG_WARNING("ShadowRenderFeature does not support more than one shadow casting directional light at the moment");
-			continue;
-		}
-
-		if (light.type == OvRendering::Settings::ELightType::DIRECTIONAL)
-		{
-			OVASSERT(light.IsSetupForShadowRendering(), "This light isn't setup for shadow rendering");
-
-			const auto shadowTex = light.shadowBuffer->GetAttachment<baregl::Texture>(
-				baregl::types::EFramebufferAttachment::DEPTH
-			);
-
-			material.SetProperty("_ShadowMap", &shadowTex.value().get(), true);
-			material.SetProperty("_LightSpaceMatrix", light.lightSpaceMatrix.value(), true);
-
-			++lightIndex;
-		}
+		OVASSERT(light->IsSetupForShadowRendering(), "This light isn't setup for shadow rendering");
+		const auto shadowTex = light->shadowBuffer->GetAttachment<baregl::Texture>(
+			baregl::types::EFramebufferAttachment::DEPTH
+		);
+		material.SetProperty("_ShadowMap", &shadowTex.value().get(), true);
+		material.SetProperty("_LightSpaceMatrix", light->lightSpaceMatrix.value(), true);
 	}
 }
-

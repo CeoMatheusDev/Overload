@@ -123,5 +123,5 @@ if get_option('graphics_tests')
     error('Graphics tests require a Debug build so assertions remain enabled')
   endif
   graphics_test = executable('graphics-integration-test', 'Tests/Regression/GraphicsIntegration.cpp', kwargs: exe_options)
-  test('graphics-render', graphics_test, suite: 'graphics', timeout: 120)
+  test('graphics-render', graphics_test, args: meson.project_source_root(), suite: 'graphics', timeout: 120)
 endif

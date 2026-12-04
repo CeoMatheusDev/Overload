@@ -37,7 +37,8 @@ namespace OvRendering::Resources::Loaders
 		);
 
 		/**
-		* Reload a model from file
+		* Reload a model from file. On failure the existing model is preserved;
+		* on success, previously obtained mesh pointers are invalidated.
 		* @param p_model
 		* @param p_filePath
 		* @param p_parserFlags
