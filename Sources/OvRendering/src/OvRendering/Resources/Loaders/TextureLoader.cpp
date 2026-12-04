@@ -81,6 +81,7 @@ OvRendering::Resources::Texture* OvRendering::Resources::Loaders::TextureLoader:
 		return new Texture{ p_filepath, std::move(texture) };
 	}
 
+	OVLOG_ERROR("TextureLoader: Failed to load texture '" + p_filepath + "'");
 	return nullptr;
 }
 
