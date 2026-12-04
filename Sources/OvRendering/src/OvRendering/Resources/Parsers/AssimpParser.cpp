@@ -1047,6 +1047,7 @@ bool OvRendering::Resources::Parsers::AssimpParser::LoadModel(
 
 	if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)
 	{
+		OVLOG_ERROR("AssimpParser: Failed to load model '" + p_fileName + "': " + import.GetErrorString());
 		return false;
 	}
 
