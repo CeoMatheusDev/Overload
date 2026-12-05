@@ -3,7 +3,7 @@ REM Script to download required SDK binaries for Windows
 REM Run from project root
 
 setlocal
-set SDK_DIR=SDK
+set SDK_DIR=ThirdParty/SDKs
 set VULKAN_VERSION=1.4.357.0
 set VULKAN_ARCH=windows
 

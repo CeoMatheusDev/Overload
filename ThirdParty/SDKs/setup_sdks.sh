@@ -4,7 +4,7 @@
 
 set -e
 
-SDK_DIR="SDK"
+SDK_DIR="ThirdParty/SDKs"
 VULKAN_VERSION="1.4.357.0"
 VULKAN_ARCH="linux"
 

@@ -1,3 +1,5 @@
 option('publish', type: 'boolean', value: false, description: 'Disable Tracy instrumentation for distribution builds')
 option('integration_tests', type: 'boolean', value: false, description: 'Build engine integration tests (Debug only)')
 option('graphics_tests', type: 'boolean', value: false, description: 'Build OpenGL integration test (requires a display and OpenGL 4.5)')
+option('physx-lib-dir', type: 'string', value: '', description: 'Path to PhysX library directory')
+option('vulkan-lib-dir', type: 'string', value: '', description: 'Path to Vulkan library directory')

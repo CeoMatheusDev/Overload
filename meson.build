@@ -25,9 +25,43 @@ endif
 
 subdir('build-aux')
 
+# Include directories
+inc = include_directories('Engine/SDKs/OvAudio/include', 'Engine/SDKs/OvCore/include', 'Engine/SDKs/OvDebug/include',
+  'Engine/SDKs/OvMaths/include', 'Engine/SDKs/OvPhysics/include', 'Engine/SDKs/OvRendering/include',
+  'Engine/SDKs/OvTools/include', 'Engine/SDKs/OvUI/include', 'Engine/SDKs/OvWindowing/include',
+  'Applications/OvEditor/include', 'Applications/OvGame/include', 'ThirdParty/Sources/baregl/include', 'ThirdParty/Sources/baregl/src',
+  'ThirdParty/Sources/bullet3/bullet', 'ThirdParty/Sources/soloud/include', 'ThirdParty/Sources/ImGui/include',
+  'ThirdParty/Sources/glfw/include',
+  'ThirdParty/SDKs/Luau-0.746/Source/VM/include', 'ThirdParty/SDKs/Luau-0.746/Source/VM/src',
+  'ThirdParty/SDKs/Luau-0.746/Source/Compiler/include', 'ThirdParty/SDKs/Luau-0.746/Source/Ast/include',
+  'ThirdParty/SDKs/Luau-0.746/Source/Bytecode/include', 'ThirdParty/SDKs/Luau-0.746/Source/Common/include',
+  'ThirdParty/SDKs/PhysX-5.13.0/Source/physx/include',
+  'ThirdParty/SDKs/Vulkan-1.4.357.0/x86_64/include',
+  'ThirdParty/Sources/tinyxml2/include', 'ThirdParty/Sources/tracy', 'ThirdParty/Sources/freetype/include',
+  'ThirdParty/Sources/freetype/src', 'ThirdParty/Sources/stb_image/include', 'ThirdParty/Sources/assimp',
+  'ThirdParty/Sources/assimp/include', 'ThirdParty/Sources/assimp/code', 'ThirdParty/Sources/assimp/contrib',
+  'ThirdParty/Sources/assimp/contrib/unzip',
+  'ThirdParty/Sources/assimp/contrib/zlib', 'ThirdParty/Sources/assimp/contrib/pugixml/src',
+  'ThirdParty/Sources/assimp/contrib/rapidjson/include', 'ThirdParty/Sources/assimp/contrib/utf8cpp/source')
+
 # PhysX SDK paths (using relative paths for source, absolute for libs)
-physx_include = include_directories('SDK/PhysX-5.13.0/Source/physx/include')
-physx_lib_dir = '/home/matheus/Documentos/Nova pasta (2)/SDK/PhysX-5.13.0/Source/physx/lib/bin/linux.x86_64/release'
+physx_include = include_directories('ThirdParty/SDKs/PhysX-5.13.0/Source/physx/include')
+vulkan_include = include_directories('ThirdParty/SDKs/Vulkan-1.4.357.0/x86_64/include')
+
+# Validate SDK library paths
+if get_option('physx-lib-dir').strip() == ''
+  physx_lib_dir = meson.project_source_root() / 'ThirdParty/SDKs/PhysX-5.13.0/Source/physx/lib/bin/linux.x86_64/release'
+else
+  physx_lib_dir = get_option('physx-lib-dir')
+endif
+if get_option('vulkan-lib-dir').strip() == ''
+  vulkan_lib_dir = meson.project_source_root() / 'ThirdParty/SDKs/Vulkan-1.4.357.0/x86_64/lib/VulkanLoader/lib'
+else
+  vulkan_lib_dir = get_option('vulkan-lib-dir')
+endif
+
+platform_deps = [dependency('threads')]
+# PhysX libraries
 physx_libs = [
   cpp.find_library('PhysX_static_64', dirs: physx_lib_dir),
   cpp.find_library('PhysXCommon_static_64', dirs: physx_lib_dir),
@@ -35,34 +69,9 @@ physx_libs = [
   cpp.find_library('PhysXExtensions_static_64', dirs: physx_lib_dir),
   cpp.find_library('PhysXPvdSDK_static_64', dirs: physx_lib_dir),
 ]
-
-# Vulkan SDK paths
-vulkan_include = include_directories('SDK/Vulkan-1.4.357.0/x86_64/include')
-vulkan_lib_dir = '/home/matheus/Documentos/Nova pasta (2)/SDK/Vulkan-1.4.357.0/x86_64/lib/VulkanLoader/lib'
-vulkan_libs = [cpp.find_library('vulkan', dirs: vulkan_lib_dir)]
-
-inc = include_directories('Sources/OvAudio/include', 'Sources/OvCore/include', 'Sources/OvDebug/include',
-  'Sources/OvMaths/include', 'Sources/OvPhysics/include', 'Sources/OvRendering/include',
-  'Sources/OvTools/include', 'Sources/OvUI/include', 'Sources/OvWindowing/include',
-  'Sources/OvEditor/include', 'Sources/OvGame/include', 'Dependencies/baregl/include', 'Dependencies/baregl/src',
-  'Dependencies/bullet3/bullet', 'Dependencies/soloud/include', 'Dependencies/ImGui/include',
-  'Dependencies/glfw/include',
-  'SDK/Luau-0.746/Source/VM/include', 'SDK/Luau-0.746/Source/VM/src',
-  'SDK/Luau-0.746/Source/Compiler/include', 'SDK/Luau-0.746/Source/Ast/include',
-  'SDK/Luau-0.746/Source/Bytecode/include', 'SDK/Luau-0.746/Source/Common/include',
-  'SDK/PhysX-5.13.0/Source/physx/include',
-  'SDK/Vulkan-1.4.357.0/x86_64/include',
-  'Dependencies/tinyxml2/include', 'Dependencies/tracy', 'Dependencies/freetype/include',
-  'Dependencies/freetype/src', 'Dependencies/stb_image/include', 'Dependencies/assimp',
-  'Dependencies/assimp/include', 'Dependencies/assimp/code', 'Dependencies/assimp/contrib',
-  'Dependencies/assimp/contrib/unzip',
-  'Dependencies/assimp/contrib/zlib', 'Dependencies/assimp/contrib/pugixml/src',
-  'Dependencies/assimp/contrib/rapidjson/include', 'Dependencies/assimp/contrib/utf8cpp/source')
-
-platform_deps = [dependency('threads')]
-# PhysX libraries
 platform_deps += physx_libs
 # Vulkan library
+vulkan_libs = [cpp.find_library('vulkan', dirs: vulkan_lib_dir)]
 platform_deps += vulkan_libs
 platform_args = []
 if windows
@@ -106,7 +115,7 @@ foreach name : ['OvAudio', 'OvCore', 'OvDebug', 'OvMaths', 'OvPhysics', 'OvRende
   sdk_inc = [inc]
   extra_cpp_args = []
   if name == 'OvPhysics'
-    sdk_inc += include_directories('Dependencies/bullet3')
+    sdk_inc += include_directories('ThirdParty/Sources/bullet3')
     sdk_inc += physx_include
     extra_cpp_args += ['-DOVPHYSICS_BULLET', '-DOVPHYSICS_PHYSX']
   endif
@@ -116,8 +125,8 @@ editor_sources = OvEditor_sources
 game_sources = OvGame_sources
 if windows
   rc = import('windows')
-  editor_sources += rc.compile_resources('Sources/OvEditor/OvEditor.rc', include_directories: include_directories('Sources/OvEditor'))
-  game_sources += rc.compile_resources('Sources/OvGame/OvGame.rc', include_directories: include_directories('Sources/OvGame'))
+  editor_sources += rc.compile_resources('Applications/OvEditor/OvEditor.rc', include_directories: include_directories('Applications/OvEditor'))
+  game_sources += rc.compile_resources('Applications/OvGame/OvGame.rc', include_directories: include_directories('Applications/OvGame'))
 endif
 exe_options = {'include_directories': inc, 'link_whole': sdk_libs + vendor_libs,
   'dependencies': platform_deps, 'link_args': platform_args,
@@ -132,9 +141,9 @@ game = executable('OvGame', game_sources, install: true, install_dir: 'Builder' 
 editor = executable('OvEditor', editor_sources, install: true, install_dir: '.', kwargs: exe_options)
 
 # A separate prefix per build configuration creates a portable editor directory.
-install_subdir('Resources/Engine', install_dir: 'Data')
-install_subdir('Resources/Editor', install_dir: 'Data')
-install_data('Sources/OvEditor/layout.ini', install_dir: 'Config', rename: 'layout.default.ini')
+install_subdir('Engine/Resources/Engine', install_dir: 'Data')
+install_subdir('Engine/Resources/Editor', install_dir: 'Data')
+install_data('Applications/OvEditor/layout.ini', install_dir: 'Config', rename: 'layout.default.ini')
 if windows
   install_data('Tools/tracy-profiler.exe', install_dir: 'Tools')
 endif
