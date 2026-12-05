@@ -62,7 +62,14 @@ void OvCore::Rendering::PostProcessRenderPass::Draw(OvRendering::Data::PipelineS
 
 	if (auto stack = FindPostProcessStack(scene))
 	{
-		auto& framebuffer = m_renderer.GetFrameDescriptor().outputBuffer.value();
+		auto& outputBuffer = m_renderer.GetFrameDescriptor().outputBuffer;
+
+		if (!outputBuffer)
+		{
+			return; // No output buffer to post-process (e.g. rendering straight to the backbuffer)
+		}
+
+		auto& framebuffer = outputBuffer.value();
 
 		m_renderer.Blit(p_pso, framebuffer, m_pingPongBuffers[0], m_blitMaterial);
 

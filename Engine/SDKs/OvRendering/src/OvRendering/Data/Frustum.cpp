@@ -224,7 +224,9 @@ bool OvRendering::Data::Frustum::BoundingSphereInFrustum(const OvRendering::Geom
 	const auto& rotation = p_transform.GetWorldRotation();
 	const auto& scale = p_transform.GetWorldScale();
 
-	float maxScale = std::max(std::max(std::max(scale.x, scale.y), scale.z), 0.0f);
+	// Absolute values are required to support mirrored (negative scale) transforms,
+	// otherwise the radius collapses to 0 and valid drawables get culled.
+	float maxScale = std::max(std::max(std::abs(scale.x), std::abs(scale.y)), std::abs(scale.z));
 	float scaledRadius = p_boundingSphere.radius * maxScale;
 	auto sphereOffset = OvMaths::FQuaternion::RotatePoint(p_boundingSphere.position, rotation) * maxScale;
 

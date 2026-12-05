@@ -328,13 +328,21 @@ bool OvRendering::Data::Material::HasProperty(const std::string& p_name) const
 	return m_properties.contains(p_name);
 }
 
-void OvRendering::Data::Material::SetProperty(const std::string p_name, const MaterialPropertyType& p_value, bool p_singleUse)
+void OvRendering::Data::Material::SetProperty(const std::string& p_name, const MaterialPropertyType& p_value, bool p_singleUse)
 {
 	OVASSERT(IsValid(), "Attempting to SetProperty on an invalid material.");
-	OVASSERT(HasProperty(p_name), "Attempting to SetProperty on a non-existing property.");
 
-	m_properties[p_name].value = p_value;
-	m_properties[p_name].singleUse = p_singleUse;
+	auto it = m_properties.find(p_name);
+
+	OVASSERT(it != m_properties.end(), "Attempting to SetProperty on a non-existing property.");
+
+	if (it == m_properties.end())
+	{
+		return;
+	}
+
+	it->second.value = p_value;
+	it->second.singleUse = p_singleUse;
 
 	if (p_singleUse)
 	{
@@ -357,13 +365,13 @@ bool OvRendering::Data::Material::TrySetProperty(const std::string& p_name, cons
 	return false;
 }
 
-OvTools::Utils::OptRef<const OvRendering::Data::MaterialProperty> OvRendering::Data::Material::GetProperty(const std::string p_key) const
+OvTools::Utils::OptRef<const OvRendering::Data::MaterialProperty> OvRendering::Data::Material::GetProperty(const std::string& p_key) const
 {
 	OVASSERT(IsValid(), "Attempting to GetProperty on an invalid material.");
 
-	if (m_properties.find(p_key) != m_properties.end())
+	if (auto it = m_properties.find(p_key); it != m_properties.end())
 	{
-		return m_properties.at(p_key);
+		return it->second;
 	}
 
 	return std::nullopt;

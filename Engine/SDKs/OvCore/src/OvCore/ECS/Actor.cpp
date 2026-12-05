@@ -26,7 +26,7 @@
 #include <OvCore/ECS/Components/CSkinnedMeshRenderer.h>
 #include <OvCore/ECS/Components/CSpotLight.h>
 
-#include <iostream>
+#include <OvDebug/Logger.h>
 
 namespace
 {
@@ -603,7 +603,17 @@ void OvCore::ECS::Actor::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::
 
 			while (currentComponent)
 			{
-				const std::string componentType = currentComponent->FirstChildElement("type")->GetText();
+				tinyxml2::XMLElement* typeElement = currentComponent->FirstChildElement("type");
+				const char* typeText = typeElement ? typeElement->GetText() : nullptr;
+
+				if (!typeText)
+				{
+					OVLOG_ERROR("Skipping component with missing type in actor: " + m_name);
+					currentComponent = currentComponent->NextSiblingElement("component");
+					continue;
+				}
+
+				const std::string componentType = typeText;
 				OvCore::ECS::Components::AComponent* component = nullptr;
 
 				using namespace OvCore::ECS::Components;
@@ -628,7 +638,10 @@ void OvCore::ECS::Actor::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::
 
 				if (component)
 				{
-					component->OnDeserialize(p_doc, currentComponent->FirstChildElement("data"));
+					if (tinyxml2::XMLNode* data = currentComponent->FirstChildElement("data"))
+					{
+						component->OnDeserialize(p_doc, data);
+					}
 				}
 
 				currentComponent = currentComponent->NextSiblingElement("component");
@@ -645,10 +658,24 @@ void OvCore::ECS::Actor::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::
 
 			while (currentBehaviour)
 			{
-				std::string behaviourType = currentBehaviour->FirstChildElement("type")->GetText();
+				tinyxml2::XMLElement* typeElement = currentBehaviour->FirstChildElement("type");
+				const char* typeText = typeElement ? typeElement->GetText() : nullptr;
+
+				if (!typeText)
+				{
+					OVLOG_ERROR("Skipping behaviour with missing type in actor: " + m_name);
+					currentBehaviour = currentBehaviour->NextSiblingElement("behaviour");
+					continue;
+				}
+
+				const std::string behaviourType = typeText;
 
 				auto& behaviour = AddBehaviour(behaviourType);
-				behaviour.OnDeserialize(p_doc, currentBehaviour->FirstChildElement("data"));
+
+				if (tinyxml2::XMLNode* data = currentBehaviour->FirstChildElement("data"))
+				{
+					behaviour.OnDeserialize(p_doc, data);
+				}
 
 				currentBehaviour = currentBehaviour->NextSiblingElement("behaviour");
 			}

@@ -143,7 +143,7 @@ namespace OvRendering::Data
 		* @param p_value
 		* @param p_singleUse (automatically consume the value after the first use)
 		*/
-		void SetProperty(const std::string p_name, const MaterialPropertyType& p_value, bool p_singleUse = false);
+		void SetProperty(const std::string& p_name, const MaterialPropertyType& p_value, bool p_singleUse = false);
 
 		/**
 		* Sets a material property value if the property exists
@@ -157,7 +157,7 @@ namespace OvRendering::Data
 		* Gets a material property
 		* @param p_name
 		*/
-		OvTools::Utils::OptRef<const MaterialProperty> GetProperty(const std::string p_name) const;
+		OvTools::Utils::OptRef<const MaterialProperty> GetProperty(const std::string& p_name) const;
 
 		/**
 		* Returns the attached shader

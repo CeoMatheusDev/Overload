@@ -6,6 +6,7 @@
 
 #include <bit>
 #include <format>
+#include <limits>
 
 #include <OvDebug/Assertion.h>
 #include <OvRendering/Entities/Light.h>

@@ -170,6 +170,13 @@ void OvCore::Resources::Material::OnDeserialize(tinyxml2::XMLDocument& p_doc, ti
 				{
 					const auto propName = uniformNameElement->GetText();
 
+					// An empty <name></name> element yields a null text, which would
+					// otherwise construct a std::string from a null pointer.
+					if (!propName)
+					{
+						continue;
+					}
+
 					// Make sure that there is a property with the same name.
 					// The type of the property value will be used to determine which type to deserialize.
 					// This means that the serialized data doesn't hold the type information, and if the

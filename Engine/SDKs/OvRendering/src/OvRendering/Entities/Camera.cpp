@@ -4,6 +4,7 @@
 * @licence: MIT
 */
 
+#include <algorithm>
 #include <cmath>
 
 #include "OvRendering/Entities/Camera.h"
@@ -218,7 +219,11 @@ OvMaths::FMatrix4 OvRendering::Entities::Camera::CalculateProjectionMatrix(uint1
     using namespace OvMaths;
     using namespace OvRendering::Settings;
 
-    const auto ratio = p_windowWidth / static_cast<float>(p_windowHeight);
+    // A zero-sized window (e.g. minimized) would otherwise produce an infinite
+    // aspect ratio and NaN projection matrices.
+    const auto safeWidth = static_cast<float>(std::max<uint16_t>(1, p_windowWidth));
+    const auto safeHeight = static_cast<float>(std::max<uint16_t>(1, p_windowHeight));
+    const auto ratio = safeWidth / safeHeight;
 
     switch (m_projectionMode)
     {

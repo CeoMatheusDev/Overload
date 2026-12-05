@@ -38,6 +38,10 @@ namespace OvRendering::Data
 		*/
 		virtual ~Image();
 
+		// The image owns raw stb_image data: copying would result in a double free.
+		Image(const Image&) = delete;
+		Image& operator=(const Image&) = delete;
+
 		/**
 		* Returns true if the image is valid
 		*/

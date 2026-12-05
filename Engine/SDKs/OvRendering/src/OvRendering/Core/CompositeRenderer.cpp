@@ -53,7 +53,11 @@ void OvRendering::Core::CompositeRenderer::DrawFrame()
 	{
 		m_currentPass = pass.second.get();
 
-		m_frameDescriptor.outputBuffer.value().Bind();
+		if (m_frameDescriptor.outputBuffer)
+		{
+			m_frameDescriptor.outputBuffer.value().Bind();
+		}
+
 		SetViewport(0, 0, m_frameDescriptor.renderWidth, m_frameDescriptor.renderHeight);
 
 		if (m_currentPass->IsEnabled())

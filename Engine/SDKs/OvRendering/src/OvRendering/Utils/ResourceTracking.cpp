@@ -6,6 +6,7 @@
 
 #include <OvRendering/Utils/ResourceTracking.h>
 
+#include <algorithm>
 #include <unordered_map>
 
 #include <baregl/debug/Debug.h>

@@ -14,6 +14,7 @@
 #include <OvCore/Global/ServiceLocator.h>
 #include <OvCore/Helpers/GUIDrawer.h>
 #include <OvCore/ResourceManagement/MaterialManager.h>
+#include <OvDebug/Logger.h>
 #include <OvRendering/Resources/Parsers/EmbeddedAssetPath.h>
 
 #include <OvUI/Widgets/InputFields/AssetField.h>
@@ -79,7 +80,7 @@ void OvCore::ECS::Components::CMaterialRenderer::RemoveMaterialAtIndex(uint8_t p
 {
 	if (p_index < m_materials.size())
 	{
-		m_materials[p_index] = nullptr;;
+		m_materials[p_index] = nullptr;
 	}
 }
 
@@ -141,7 +142,7 @@ void OvCore::ECS::Components::CMaterialRenderer::OnSerialize(tinyxml2::XMLDocume
 	p_node->InsertEndChild(materialsNode);
 
 	auto modelRenderer = owner.GetComponent<CModelRenderer>();
-	uint8_t elementsToSerialize = modelRenderer->GetModel() ? (uint8_t)std::min(modelRenderer->GetModel()->GetMaterialNames().size(), (size_t)kMaxMaterialCount) : 0;
+	uint8_t elementsToSerialize = modelRenderer && modelRenderer->GetModel() ? (uint8_t)std::min(modelRenderer->GetModel()->GetMaterialNames().size(), (size_t)kMaxMaterialCount) : 0;
 
 	for (uint8_t i = 0; i < elementsToSerialize; ++i)
 	{
@@ -162,8 +163,20 @@ void OvCore::ECS::Components::CMaterialRenderer::OnDeserialize(tinyxml2::XMLDocu
 
 		while (currentMaterial)
 		{
-			if (auto material = Global::ServiceLocator::Get<ResourceManagement::MaterialManager>()[currentMaterial->GetText()])
-				m_materials[materialIndex] = material;
+			// Guard against scene files declaring more materials than the storage can hold.
+			if (materialIndex >= kMaxMaterialCount)
+			{
+				OVLOG_ERROR("Too many materials in CMaterialRenderer: extra materials are ignored.");
+				break;
+			}
+
+			// An empty <material></material> element has no text, which would
+			// otherwise construct a std::string from a null pointer.
+			if (const char* materialPath = currentMaterial->GetText())
+			{
+				if (auto material = Global::ServiceLocator::Get<ResourceManagement::MaterialManager>()[materialPath])
+					m_materials[materialIndex] = material;
+			}
 
 			currentMaterial = currentMaterial->NextSiblingElement("material");
 			++materialIndex;

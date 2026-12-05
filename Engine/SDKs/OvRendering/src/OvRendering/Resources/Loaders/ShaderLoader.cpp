@@ -308,7 +308,7 @@ void main()
 		);
 
 		OVASSERT(program != nullptr, "Failed to create default shader program");
-		return std::move(program);
+		return program;
 	}
 
 	std::optional<std::string> ParseIncludeDirective(const std::string_view line)
@@ -326,13 +326,21 @@ void main()
 
 	/**
 	* Loads a shader file (ovfx) and its included files (ovfxh) recursively.
+	* Each file is only processed once, protecting against cyclic includes and
+	* avoiding duplicated content when several files include the same header.
 	*/
 	ShaderLoadResult LoadShader(
 		const ShaderInputInfo& p_shaderInputInfo,
 		const std::string& p_filePath,
-		OvRendering::Resources::Loaders::ShaderLoader::FilePathParserCallback p_pathParser
+		OvRendering::Resources::Loaders::ShaderLoader::FilePathParserCallback p_pathParser,
+		std::unordered_set<std::string>& p_visited
 	)
 	{
+		if (p_visited.contains(p_filePath))
+		{
+			return {};
+		}
+
 		std::ifstream file(p_filePath);
 
 		if (!file.is_open())
@@ -340,6 +348,8 @@ void main()
 			OVLOG_ERROR(std::format("[Shader Loading] Could not open shader file: \"{}\"", p_filePath));
 			return {};
 		}
+
+		p_visited.insert(p_filePath);
 
 		std::stringstream buffer;
 		std::string line;
@@ -355,7 +365,7 @@ void main()
 				{
 					// Recursively load the included file
 					const std::string realIncludeFilePath = p_pathParser ? p_pathParser(includeFilePath.value()) : includeFilePath.value();
-					const auto result = LoadShader(p_shaderInputInfo, realIncludeFilePath, p_pathParser);
+					const auto result = LoadShader(p_shaderInputInfo, realIncludeFilePath, p_pathParser, p_visited);
 					buffer << result.source << std::endl;
 				}
 				else
@@ -374,6 +384,19 @@ void main()
 			.inputInfo = p_shaderInputInfo,
 			.source = buffer.str()
 		};
+	}
+
+	/**
+	* Loads a shader file (ovfx) and its included files (ovfxh) recursively.
+	*/
+	ShaderLoadResult LoadShader(
+		const ShaderInputInfo& p_shaderInputInfo,
+		const std::string& p_filePath,
+		OvRendering::Resources::Loaders::ShaderLoader::FilePathParserCallback p_pathParser
+	)
+	{
+		std::unordered_set<std::string> visited;
+		return LoadShader(p_shaderInputInfo, p_filePath, p_pathParser, visited);
 	}
 
 	/**

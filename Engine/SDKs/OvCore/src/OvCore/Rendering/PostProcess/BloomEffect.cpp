@@ -120,9 +120,11 @@ void OvCore::Rendering::PostProcess::BloomEffect::Draw(
 
 	// We want to make sure we don't downsample too much (shouldn't go past 1x1).
 	const auto maxPassCountForCurrentResolution = std::max(
-		static_cast<uint32_t>(std::log2(refX)),
-		static_cast<uint32_t>(std::log2(refY))
-	);
+		{
+			static_cast<uint32_t>(std::log2(refX)),
+			static_cast<uint32_t>(std::log2(refY)),
+			BloomConstants::kMinPassCount // Keep the upper bound >= lower bound so std::clamp stays well-defined
+		});
 
 	const auto maxPassCount = std::clamp(
 		preferredPassCount,
@@ -139,8 +141,10 @@ void OvCore::Rendering::PostProcess::BloomEffect::Draw(
 	{
 		// (value >> i) is equivalent to (value / 2^i),
 		// so we essentially get half the resolution each time.
-		const uint16_t width = refX >> (i + 1);
-		const uint16_t height = refY >> (i + 1);
+		// Dimensions are floored to 1 to prevent zero-sized framebuffers
+		// on non-power-of-two resolutions.
+		const uint16_t width = static_cast<uint16_t>(std::max<uint32_t>(1u, refX >> (i + 1)));
+		const uint16_t height = static_cast<uint16_t>(std::max<uint32_t>(1u, refY >> (i + 1)));
 		auto& target = m_bloomSamplingBuffers[i];
 		target.Resize(width, height);
 		bloomMips.emplace_back(width, height, target);
