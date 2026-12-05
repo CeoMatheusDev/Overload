@@ -1,0 +1,8 @@
+[submodule "ThirdParty/SDKs/Luau-0.746/Source"]
+	path = ThirdParty/SDKs/Luau-0.746/Source
+	url = https://github.com/luau-lang/luau.git
+	shallow = true
+[submodule "ThirdParty/SDKs/PhysX-5.13.0/Source"]
+	path = ThirdParty/SDKs/PhysX-5.13.0/Source
+	url = https://github.com/NVIDIA-Omniverse/PhysX.git
+	shallow = true

@@ -6,7 +6,7 @@
 
 #include <algorithm>
 #include <limits>
-#include <map>
+#include <set>
 #include <memory>
 #include <vector>
 
@@ -320,12 +320,9 @@ namespace OvPhysics::Backend
 
 			void Step(float p_deltaTime) override
 			{
-				for (auto& pair : m_pairs)
-				{
-					pair.second.seen = false;
-				}
-
 				m_world->stepSimulation(p_deltaTime, 0);
+
+				std::set<ContactPair> touching;
 
 				for (int i = 0; i < m_dispatcher->getNumManifolds(); ++i)
 				{
@@ -337,41 +334,13 @@ namespace OvPhysics::Backend
 
 					void* objectA = manifold->getBody0()->getUserPointer();
 					void* objectB = manifold->getBody1()->getUserPointer();
-					if (!objectA || !objectB)
+					if (objectA && objectB)
 					{
-						continue;
-					}
-
-					auto key = MakeKey(objectA, objectB);
-					auto [iterator, inserted] = m_pairs.try_emplace(key);
-					if (inserted)
-					{
-						iterator->second.started = true;
-					}
-					iterator->second.seen = true;
-				}
-
-				if (m_contactHandler)
-				{
-					for (auto iterator = m_pairs.begin(); iterator != m_pairs.end();)
-					{
-						PairState& state = iterator->second;
-						if (!state.seen)
-						{
-							m_contactHandler(iterator->first.first, iterator->first.second, EContactPhase::STOP);
-							iterator = m_pairs.erase(iterator);
-							continue;
-						}
-
-						if (state.started)
-						{
-							m_contactHandler(iterator->first.first, iterator->first.second, EContactPhase::START);
-							state.started = false;
-						}
-						m_contactHandler(iterator->first.first, iterator->first.second, EContactPhase::STAY);
-						++iterator;
+						touching.insert(MakeContactPair(objectA, objectB));
 					}
 				}
+
+				DispatchContacts(touching);
 			}
 
 			std::unique_ptr<IPhysicsBody> CreateBody(
@@ -451,34 +420,12 @@ namespace OvPhysics::Backend
 				return result;
 			}
 
-			void SetContactHandler(ContactHandler p_handler) override
-			{
-				m_contactHandler = std::move(p_handler);
-			}
-
 		private:
-			struct PairState
-			{
-				bool seen = false;
-				bool started = false;
-			};
-
-			static std::pair<void*, void*> MakeKey(void* p_a, void* p_b)
-			{
-				if (std::less<void*>()(p_b, p_a))
-				{
-					std::swap(p_a, p_b);
-				}
-				return { p_a, p_b };
-			}
-
 			std::unique_ptr<btDefaultCollisionConfiguration> m_collisionConfig;
 			std::unique_ptr<btCollisionDispatcher> m_dispatcher;
 			std::unique_ptr<btDbvtBroadphase> m_broadphase;
 			std::unique_ptr<btSequentialImpulseConstraintSolver> m_solver;
 			std::unique_ptr<btDiscreteDynamicsWorld> m_world;
-			std::map<std::pair<void*, void*>, PairState> m_pairs;
-			ContactHandler m_contactHandler;
 		};
 	}
 

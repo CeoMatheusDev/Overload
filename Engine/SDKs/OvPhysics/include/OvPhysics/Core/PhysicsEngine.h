@@ -68,11 +68,10 @@ namespace OvPhysics::Core
 		void PostUpdate();
 
 		void HandleContactStart(Entities::PhysicalObject& a, Entities::PhysicalObject& b);
+		void HandleContactStay(Entities::PhysicalObject& a, Entities::PhysicalObject& b);
 		void HandleContactStop(Entities::PhysicalObject& a, Entities::PhysicalObject& b);
 
 		void ListenToPhysicalObjects();
-		void SetCollisionCallback();
-		void CheckCollisionStopEvents();
 		void Consider(Entities::PhysicalObject& p_obj);
 		void Unconsider(Entities::PhysicalObject& p_obj);
 
@@ -81,7 +80,6 @@ namespace OvPhysics::Core
 		std::unique_ptr<Backend::IPhysicsWorld> m_world;
 		float m_accumulatedTime = 0.0f;
 
-		static std::map<std::pair<Entities::PhysicalObject*, Entities::PhysicalObject*>, bool> m_collisionEvents;
 		std::vector<std::reference_wrapper<Entities::PhysicalObject>> m_physicalObjects;
 
 		/* Event listeners */

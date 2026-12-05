@@ -18,6 +18,6 @@ for config in Debug Release Publish; do
   test -f "$tmp/stage-$config/Builder/$config/OvGame"
   test -d "$tmp/stage-$config/Data/Engine"
   test -d "$tmp/stage-$config/Data/Editor"
-  cmp "$root/Sources/OvEditor/layout.ini" "$tmp/stage-$config/Config/layout.default.ini"
+  cmp "$root/Applications/OvEditor/layout.ini" "$tmp/stage-$config/Config/layout.default.ini"
 done
 echo 'Meson install layout passed for Debug, Release, and Publish.'

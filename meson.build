@@ -23,7 +23,7 @@ if cpp.get_id() == 'msvc'
   add_project_arguments('/bigobj', '/FS', language: 'cpp')
 endif
 
-subdir('build-aux')
+subdir('BuildSystem/Meson/build-aux')
 
 # Include directories
 inc = include_directories('Engine/SDKs/OvAudio/include', 'Engine/SDKs/OvCore/include', 'Engine/SDKs/OvDebug/include',
@@ -63,15 +63,16 @@ endif
 platform_deps = [dependency('threads')]
 # PhysX libraries
 physx_libs = [
+  # Static libraries: dependents must come before their dependencies.
+  cpp.find_library('PhysXExtensions_static_64', dirs: physx_lib_dir),
   cpp.find_library('PhysX_static_64', dirs: physx_lib_dir),
+  cpp.find_library('PhysXPvdSDK_static_64', dirs: physx_lib_dir),
   cpp.find_library('PhysXCommon_static_64', dirs: physx_lib_dir),
   cpp.find_library('PhysXFoundation_static_64', dirs: physx_lib_dir),
-  cpp.find_library('PhysXExtensions_static_64', dirs: physx_lib_dir),
-  cpp.find_library('PhysXPvdSDK_static_64', dirs: physx_lib_dir),
 ]
 platform_deps += physx_libs
 # Vulkan library
-vulkan_libs = [cpp.find_library('vulkan', dirs: vulkan_lib_dir)]
+vulkan_libs = [cpp.find_library(windows ? 'vulkan-1' : 'vulkan', dirs: vulkan_lib_dir)]
 platform_deps += vulkan_libs
 platform_args = []
 if windows
@@ -117,7 +118,11 @@ foreach name : ['OvAudio', 'OvCore', 'OvDebug', 'OvMaths', 'OvPhysics', 'OvRende
   if name == 'OvPhysics'
     sdk_inc += include_directories('ThirdParty/Sources/bullet3')
     sdk_inc += physx_include
-    extra_cpp_args += ['-DOVPHYSICS_BULLET', '-DOVPHYSICS_PHYSX']
+    extra_cpp_args += ['-DOVPHYSICS_BULLET', '-DOVPHYSICS_PHYSX', '-DPX_PHYSX_STATIC_LIB']
+    # PhysX headers require exactly one of _DEBUG or NDEBUG.
+    if get_option('buildtype') != 'debug'
+      extra_cpp_args += '-DNDEBUG'
+    endif
   endif
   sdk_libs += static_library(name, sources, include_directories: sdk_inc, cpp_args: extra_cpp_args)
 endforeach

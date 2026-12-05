@@ -4,7 +4,7 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/overload-lua.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
-luau="$root/SDK/Luau-0.746/Source"
+luau="$root/ThirdParty/SDKs/Luau-0.746/Source"
 cxx="${CXX:-c++}"
 
 # Prefer the static library produced by the Meson build, otherwise compile the
@@ -27,15 +27,15 @@ else
 fi
 
 "$cxx" -std=c++20 -O2 \
-  -I "$root/Sources/OvCore/include" -I "$root/Sources/OvMaths/include" \
+  -I "$root/Engine/SDKs/OvCore/include" -I "$root/Engine/SDKs/OvMaths/include" \
   -I "$luau/Common/include" -I "$luau/Ast/include" -I "$luau/Bytecode/include" \
   -I "$luau/Compiler/include" -I "$luau/VM/include" -I "$luau/VM/src" \
   "$root/Tests/Regression/Lua.cpp" \
-  "$root/Sources/OvCore/src/OvCore/Scripting/Lua/LuauBinding.cpp" \
-  "$root/Sources/OvCore/src/OvCore/Scripting/Lua/LuaScriptCache.cpp" \
-  "$root/Sources/OvCore/src/OvCore/Scripting/Lua/Bindings/LuaMathBindings.cpp" \
-  "$root"/Sources/OvMaths/src/OvMaths/*.cpp \
-  "$root"/Sources/OvMaths/src/OvMaths/Internal/*.cpp \
+  "$root/Engine/SDKs/OvCore/src/OvCore/Scripting/Lua/LuauBinding.cpp" \
+  "$root/Engine/SDKs/OvCore/src/OvCore/Scripting/Lua/LuaScriptCache.cpp" \
+  "$root/Engine/SDKs/OvCore/src/OvCore/Scripting/Lua/Bindings/LuaMathBindings.cpp" \
+  "$root"/Engine/SDKs/OvMaths/src/OvMaths/*.cpp \
+  "$root"/Engine/SDKs/OvMaths/src/OvMaths/Internal/*.cpp \
   "$luau_lib" -lm -o "$tmp/test"
 
-"$tmp/test" "$tmp" "$root/Resources/Engine/Lua"
+"$tmp/test" "$tmp" "$root/Engine/Resources/Engine/Lua"

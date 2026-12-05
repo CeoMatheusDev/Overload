@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
+#include <string>
 
 #include <OvDebug/Logger.h>
 
@@ -16,36 +18,44 @@
 
 using namespace OvPhysics::Entities;
 
-std::map<std::pair<PhysicalObject*, PhysicalObject*>, bool> OvPhysics::Core::PhysicsEngine::m_collisionEvents;
+namespace
+{
+	std::unique_ptr<OvPhysics::Backend::IPhysicsWorld> CreateWorld(const OvPhysics::Settings::PhysicsSettings& p_settings)
+	{
+		using OvPhysics::Settings::EPhysicsBackend;
+		using namespace OvPhysics::Backend;
+
+		switch (p_settings.backend)
+		{
+		case EPhysicsBackend::BULLET:
+			return CreateBulletWorld(p_settings);
+		case EPhysicsBackend::PHYSX:
+#if defined(OVPHYSICS_PHYSX)
+			return CreatePhysXWorld(p_settings);
+#else
+			throw std::runtime_error("PhysX support was not compiled in");
+#endif
+		case EPhysicsBackend::AUTO:
+#if defined(OVPHYSICS_PHYSX)
+			try
+			{
+				return CreatePhysXWorld(p_settings);
+			}
+			catch (const std::exception& exception)
+			{
+				OVLOG_WARNING(std::string("PhysX failed to initialize, falling back to Bullet: ") + exception.what());
+			}
+#endif
+			return CreateBulletWorld(p_settings);
+		}
+
+		throw std::runtime_error("Unknown physics backend");
+	}
+}
 
 OvPhysics::Core::PhysicsEngine::PhysicsEngine(const Settings::PhysicsSettings& p_settings)
 {
-	if (p_settings.backend == Settings::EPhysicsBackend::PHYSX)
-	{
-		m_world = Backend::CreatePhysXWorld(p_settings);
-	}
-	else if (p_settings.backend == Settings::EPhysicsBackend::BULLET ||
-		p_settings.backend == Settings::EPhysicsBackend::AUTO)
-	{
-		// AUTO: try PhysX first, then fallback to Bullet
-	#if defined(OVPHYSICS_PHYSX)
-		try
-		{
-			m_world = Backend::CreatePhysXWorld(p_settings);
-		}
-		catch (...)
-		{
-			OVLOG_WARNING("PhysX backend failed to initialize, falling back to Bullet");
-			m_world = Backend::CreateBulletWorld(p_settings);
-		}
-	#else
-		m_world = Backend::CreateBulletWorld(p_settings);
-	#endif
-	}
-	else
-	{
-		throw std::runtime_error("Unknown physics backend");
-	}
+	m_world = CreateWorld(p_settings);
 
 	Backend::ActiveWorld() = m_world.get();
 
@@ -57,31 +67,22 @@ OvPhysics::Core::PhysicsEngine::PhysicsEngine(const Settings::PhysicsSettings& p
 		if (!objectA || !objectB)
 			return;
 
-		// Skip if either is not in our active objects list yet
-		if (!objectA->IsEnabled() || !objectB->IsEnabled())
-			return;
-
-		auto key = std::make_pair(objectA, objectB);
-		auto& state = m_collisionEvents[key];
-
 		switch (phase)
 		{
 		case Backend::IPhysicsWorld::EContactPhase::START:
 			HandleContactStart(*objectA, *objectB);
-			state = true;
 			break;
 		case Backend::IPhysicsWorld::EContactPhase::STAY:
-			state = true;
+			HandleContactStay(*objectA, *objectB);
 			break;
 		case Backend::IPhysicsWorld::EContactPhase::STOP:
+			// Also emitted when one of the objects has just been disabled.
 			HandleContactStop(*objectA, *objectB);
-			m_collisionEvents.erase(key);
 			break;
 		}
 	});
 
 	ListenToPhysicalObjects();
-	SetCollisionCallback();
 }
 
 OvPhysics::Core::PhysicsEngine::~PhysicsEngine()
@@ -93,7 +94,6 @@ OvPhysics::Core::PhysicsEngine::~PhysicsEngine()
 
 	Backend::ActiveWorld() = nullptr;
 	m_world.reset();
-	m_collisionEvents.clear();
 }
 
 void OvPhysics::Core::PhysicsEngine::PreUpdate()
@@ -109,7 +109,6 @@ void OvPhysics::Core::PhysicsEngine::PostUpdate()
 	std::for_each(m_physicalObjects.begin(), m_physicalObjects.end(),
 		[](std::reference_wrapper<PhysicalObject> ref) { ref.get().UpdateFromBackendTransform(); });
 
-	CheckCollisionStopEvents();
 }
 
 bool OvPhysics::Core::PhysicsEngine::Update(float p_deltaTime, const std::function<void(float)>& p_fixedUpdate)
@@ -168,16 +167,12 @@ OvMaths::FVector3 OvPhysics::Core::PhysicsEngine::GetGravity() const
 	return m_world->GetGravity();
 }
 
-void OvPhysics::Core::PhysicsEngine::SetCollisionCallback()
-{
-	// The contact handler is already set in the constructor
-	// This method exists for potential future use or re-initialization
-}
-
 void OvPhysics::Core::PhysicsEngine::ListenToPhysicalObjects()
 {
-	// Event dispatching now handled in the contact callback from IPhysicsWorld
-	// We no longer need to track these events via PhysicalObject events
+	m_createdListener = PhysicalObject::CreatedEvent += [this](PhysicalObject& p_object) { Consider(p_object); };
+	m_destroyedListener = PhysicalObject::DestroyedEvent += [this](PhysicalObject& p_object) { Unconsider(p_object); };
+	m_considerListener = PhysicalObject::ConsiderEvent += [this](Backend::IPhysicsBody& p_body) { m_world->AddBody(p_body); };
+	m_unconsiderListener = PhysicalObject::UnconsiderEvent += [this](Backend::IPhysicsBody& p_body) { m_world->RemoveBody(p_body); };
 }
 
 void OvPhysics::Core::PhysicsEngine::Consider(PhysicalObject& p_toConsider)
@@ -187,58 +182,54 @@ void OvPhysics::Core::PhysicsEngine::Consider(PhysicalObject& p_toConsider)
 
 void OvPhysics::Core::PhysicsEngine::Unconsider(PhysicalObject& p_toUnconsider)
 {
+	std::erase_if(m_physicalObjects, [&p_toUnconsider](std::reference_wrapper<PhysicalObject> p_element)
 	{
-		auto found = std::find_if(m_physicalObjects.begin(), m_physicalObjects.end(),
-			[&p_toUnconsider](std::reference_wrapper<PhysicalObject> element)
-			{
-				return std::addressof(p_toUnconsider) == std::addressof(element.get());
-			});
+		return std::addressof(p_toUnconsider) == std::addressof(p_element.get());
+	});
 
-		if (found != m_physicalObjects.end())
-			m_physicalObjects.erase(found);
-	}
-}
-
-void OvPhysics::Core::PhysicsEngine::CheckCollisionStopEvents()
-{
-	// Collision stop events are now handled directly in the contact callback
-	// This maintains backwards compatibility but doesn't need additional processing
+	m_world->Forget(&p_toUnconsider);
 }
 
 void OvPhysics::Core::PhysicsEngine::HandleContactStart(PhysicalObject& a, PhysicalObject& b)
 {
-	/* If the objects are not all trigger, enter */
-	if (!a.IsTrigger() || !b.IsTrigger())
-	{
-		if (!a.IsTrigger())
-		{
-			a.CollisionStartEvent.Invoke(b);
-			a.ActorCollisionStartEvent.Invoke(b);
-		}
-		if (!b.IsTrigger())
-		{
-			b.CollisionStartEvent.Invoke(a);
-			b.ActorCollisionStartEvent.Invoke(a);
-		}
+	if (a.IsTrigger() && b.IsTrigger()) return;
 
-		if (!a.IsTrigger())
-		{
-			a.CollisionStayEvent.Invoke(b);
-			a.ActorCollisionStayEvent.Invoke(b);
-		}
-		if (!b.IsTrigger())
-		{
-			b.CollisionStayEvent.Invoke(a);
-			b.ActorCollisionStayEvent.Invoke(a);
-		}
-	}
-	else
+	const auto start = [](PhysicalObject& p_self, PhysicalObject& p_other)
 	{
-		a.TriggerStartEvent.Invoke(b);
-		b.TriggerStartEvent.Invoke(a);
-		a.TriggerStayEvent.Invoke(b);
-		b.TriggerStayEvent.Invoke(a);
-	}
+		if (p_self.IsTrigger())
+		{
+			p_self.TriggerStartEvent.Invoke(p_other);
+		}
+		else if (!p_other.IsTrigger())
+		{
+			p_self.CollisionStartEvent.Invoke(p_other);
+			p_self.ActorCollisionStartEvent.Invoke(p_other);
+		}
+	};
+
+	start(a, b);
+	start(b, a);
+}
+
+void OvPhysics::Core::PhysicsEngine::HandleContactStay(PhysicalObject& a, PhysicalObject& b)
+{
+	if (a.IsTrigger() && b.IsTrigger()) return;
+
+	const auto stay = [](PhysicalObject& p_self, PhysicalObject& p_other)
+	{
+		if (p_self.IsTrigger())
+		{
+			p_self.TriggerStayEvent.Invoke(p_other);
+		}
+		else if (!p_other.IsTrigger())
+		{
+			p_self.CollisionStayEvent.Invoke(p_other);
+			p_self.ActorCollisionStayEvent.Invoke(p_other);
+		}
+	};
+
+	stay(a, b);
+	stay(b, a);
 }
 
 void OvPhysics::Core::PhysicsEngine::HandleContactStop(PhysicalObject& a, PhysicalObject& b)
@@ -250,16 +241,11 @@ void OvPhysics::Core::PhysicsEngine::HandleContactStop(PhysicalObject& a, Physic
 		b.CollisionStopEvent.Invoke(a);
 		b.ActorCollisionStopEvent.Invoke(a);
 	}
-	else
+	else if (a.IsTrigger() != b.IsTrigger())
 	{
 		if (a.IsTrigger())
 			a.TriggerStopEvent.Invoke(b);
 		else
 			b.TriggerStopEvent.Invoke(a);
-
-		if (b.IsTrigger())
-			b.TriggerStopEvent.Invoke(a);
-		else
-			a.TriggerStopEvent.Invoke(b);
 	}
 }

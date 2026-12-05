@@ -18,19 +18,13 @@ namespace OvRendering::Backend
 		case Settings::ERenderingBackend::OPENGL:
 			return std::make_unique<OpenGLBackend>();
 		case Settings::ERenderingBackend::VULKAN:
+			OVLOG_WARNING("The Vulkan backend is experimental and does not draw anything yet");
 			return std::make_unique<VulkanBackend>();
 		case Settings::ERenderingBackend::AUTO:
 		default:
-			// Try Vulkan first, fallback to OpenGL
-			try
-			{
-				return std::make_unique<VulkanBackend>();
-			}
-			catch (...)
-			{
-				OVLOG_WARNING("Vulkan backend failed to initialize, falling back to OpenGL");
-				return std::make_unique<OpenGLBackend>();
-			}
+			// AUTO stays on OpenGL until Vulkan can render: meshes, textures,
+			// shaders and framebuffers are still implemented with baregl.
+			return std::make_unique<OpenGLBackend>();
 		}
 	}
 }

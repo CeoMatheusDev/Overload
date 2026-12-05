@@ -72,7 +72,7 @@ In a rush? [Get the latest release](https://github.com/Overload-Technologies/Ove
 
 ## Building From Sources
 
-Overload uses Meson 1.12.1 and Ninja 1.13.2 (or newer), Python 3 and a C++20 compiler with `<format>` support. Install the build tools with `python -m pip install meson==1.12.1 ninja==1.13.2`. All other library sources are vendored.
+Overload uses Meson 1.12.1 and Ninja 1.13.2 (or newer), Python 3 and a C++20 compiler with `<format>` support. Install the build tools with `python -m pip install meson==1.12.1 ninja==1.13.2`. Luau and PhysX are Git submodules (`git submodule update --init --depth 1`); the other library sources are vendored. PhysX must be built as CPU static libraries before building the engine (see `physx/generate_projects.sh` in the PhysX submodule); pass `-Dphysx-lib-dir=<dir>` if they are not in `physx/lib/bin/linux.x86_64/release`.
 
 ### Linux
 
@@ -130,8 +130,8 @@ Overload depends on a few third-party libraries:
 - [GLFW](https://github.com/glfw/glfw) (Windowing and inputs)
 - [Assimp](https://github.com/assimp/assimp) (3D model loader)
 - [Bullet3](https://github.com/bulletphysics/bullet3) (Physics - fallback)
-- [PhysX 5.13](https://github.com/NVIDIAGameWorks/PhysX) (Physics - primary backend)
-- [Vulkan 1.4](https://www.vulkan.org/) (Rendering - primary backend)
+- [PhysX 5.13](https://github.com/NVIDIA-Omniverse/PhysX) (Physics - primary backend)
+- [Vulkan 1.4](https://www.vulkan.org/) (Rendering - experimental, device initialization only; OpenGL does the rendering)
 - [Luau 0.746](https://github.com/Roblox/luau) (Scripting)
 - [SoLoud](https://github.com/jarikomppa/soloud) (Audio)
 - [Tinyxml2](https://github.com/leethomason/tinyxml2) (XML serializer)

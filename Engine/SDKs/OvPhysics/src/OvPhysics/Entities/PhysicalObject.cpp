@@ -51,13 +51,8 @@ void OvPhysics::Entities::PhysicalObject::Init()
 {
 	PhysicalObject::CreatedEvent.Invoke(*this);
 
-	// Apply Inertia
-	if (!m_kinematic && m_mass > 0.0f)
-	{
-		ApplyInertia();
-	}
-
-	CreateBody({}, m_mass, m_kinematic);
+	m_previousScale = m_transform->GetWorldScale();
+	CreateBody({});
 }
 
 void OvPhysics::Entities::PhysicalObject::AddForce(const OvMaths::FVector3& p_force)
@@ -249,7 +244,6 @@ void OvPhysics::Entities::PhysicalObject::UpdateBackendTransform()
 	if (OvMaths::FVector3::Distance(m_transform->GetWorldScale(), m_previousScale) >= 0.01f)
 	{
 		m_previousScale = m_transform->GetWorldScale();
-		SetLocalScaling({ std::abs(m_previousScale.x), std::abs(m_previousScale.y), std::abs(m_previousScale.z) });
 		RecreateBody();
 	}
 }
@@ -267,13 +261,7 @@ void OvPhysics::Entities::PhysicalObject::UpdateFromBackendTransform()
 
 void OvPhysics::Entities::PhysicalObject::RecreateBody()
 {
-	// Save scale before destruction
-	OvMaths::FVector3 savedScale = m_shapeDesc.scaling;
-	
-	CreateBody(DestroyBody(), m_mass, m_kinematic);
-	
-	// Restore scale in new shape
-	m_shapeDesc.scaling = savedScale;
+	CreateBody(DestroyBody());
 }
 
 void OvPhysics::Entities::PhysicalObject::ApplyInertia()
@@ -286,7 +274,7 @@ void OvPhysics::Entities::PhysicalObject::ApplyInertia()
 
 void OvPhysics::Entities::PhysicalObject::Consider()
 {
-	if (!m_considered)
+	if (m_body && !m_considered)
 	{
 		m_considered = true;
 		ConsiderEvent.Invoke(*m_body);
@@ -295,40 +283,55 @@ void OvPhysics::Entities::PhysicalObject::Consider()
 
 void OvPhysics::Entities::PhysicalObject::Unconsider()
 {
-	if (m_considered)
+	if (m_body && m_considered)
 	{
 		m_considered = false;
 		UnconsiderEvent.Invoke(*m_body);
 	}
 }
 
-void OvPhysics::Entities::PhysicalObject::CreateBody(const Settings::BodySettings& /*p_bodySettings*/, float p_mass, bool p_kinematic)
+void OvPhysics::Entities::PhysicalObject::CreateBody(const Settings::BodySettings& p_bodySettings)
 {
-	using namespace Backend;
+	auto* world = Backend::ActiveWorld();
+	if (!world) return; // No PhysicsEngine: the object stays inert.
 
-	auto* world = ActiveWorld();
-	m_body = world->CreateBody(m_shapeDesc, m_transform->GetWorldPosition(), m_transform->GetWorldRotation(), {}, p_mass, p_kinematic);
+	// Applied here so that a new body never needs a second rebuild, which would
+	// discard forces that have not been simulated yet.
+	SetLocalScaling({ std::abs(m_previousScale.x), std::abs(m_previousScale.y), std::abs(m_previousScale.z) });
+
+	const float mass = m_kinematic ? 0.0f : std::max(0.0000001f, m_mass);
+
+	m_body = world->CreateBody(m_shapeDesc, m_transform->GetWorldPosition(), m_transform->GetWorldRotation(), p_bodySettings, mass, m_kinematic);
 	m_body->SetUserPointer(this);
-
-	// Set trigger flag through the body's trigger setting
 	m_body->SetTrigger(m_trigger);
+	m_body->SetCollisionDetectionMode(m_collisionMode == ECollisionDetectionMode::CONTINUOUS);
+	m_body->SetActivationState(static_cast<int>(EActivationState::ALWAYS_ACTIVE));
+
+	if (m_enabled)
+		Consider();
 }
 
 OvPhysics::Settings::BodySettings OvPhysics::Entities::PhysicalObject::DestroyBody()
 {
-	BodySettings result
+	// Without a body, keep the BodySettings defaults.
+	BodySettings result;
+
+	if (m_body)
 	{
-		GetLinearVelocity(),
-		GetAngularVelocity(),
-		GetLinearFactor(),
-		GetAngularFactor(),
-		GetBounciness(),
-		GetFriction(),
-		IsTrigger(),
-		IsKinematic()
-	};
+		result = {
+			GetLinearVelocity(),
+			GetAngularVelocity(),
+			GetLinearFactor(),
+			GetAngularFactor(),
+			GetBounciness(),
+			GetFriction(),
+			IsTrigger(),
+			IsKinematic()
+		};
+	}
 
 	Unconsider();
+	m_considered = false;
 
 	m_body.reset();
 

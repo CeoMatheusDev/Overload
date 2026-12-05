@@ -240,7 +240,7 @@ namespace OvPhysics::Entities
 
 	private:
 		/* Internal */
-		void CreateBody(const Settings::BodySettings& /*p_bodySettings*/, float p_mass, bool p_kinematic);
+		void CreateBody(const Settings::BodySettings& p_bodySettings);
 		Settings::BodySettings DestroyBody();
 		OvMaths::FVector3 CalculateInertia() const;
 

@@ -6,8 +6,12 @@
 
 #pragma once
 
+#include <algorithm>
 #include <functional>
+#include <iterator>
 #include <memory>
+#include <set>
+#include <utility>
 #include <vector>
 
 #include <OvMaths/FQuaternion.h>
@@ -92,6 +96,8 @@ namespace OvPhysics::Backend
 			STOP
 		};
 
+		using ContactPair = std::pair<void*, void*>;
+
 		struct RaycastResult
 		{
 			void* first = nullptr;
@@ -125,7 +131,81 @@ namespace OvPhysics::Backend
 			float p_distance
 		) = 0;
 
-		virtual void SetContactHandler(ContactHandler p_handler) = 0;
+		void SetContactHandler(ContactHandler p_handler)
+		{
+			m_contactHandler = std::move(p_handler);
+		}
+
+		/**
+		* Drops every contact involving an object that is being destroyed, so that
+		* no further event can reference it.
+		*/
+		virtual void Forget(void* p_userPointer)
+		{
+			EraseContacts(m_activeContacts, p_userPointer);
+		}
+
+	protected:
+		static ContactPair MakeContactPair(void* p_a, void* p_b)
+		{
+			if (std::less<void*>()(p_b, p_a))
+			{
+				std::swap(p_a, p_b);
+			}
+			return { p_a, p_b };
+		}
+
+		static void EraseContacts(std::set<ContactPair>& p_contacts, void* p_userPointer)
+		{
+			std::erase_if(p_contacts, [p_userPointer](const ContactPair& p_pair) {
+				return p_pair.first == p_userPointer || p_pair.second == p_userPointer;
+			});
+		}
+
+		/**
+		* Compares the pairs touching after a step with the previous ones and emits
+		* START, STAY and STOP. Handlers are allowed to destroy objects: Forget()
+		* removes their pairs, which are then skipped.
+		*/
+		void DispatchContacts(const std::set<ContactPair>& p_touching)
+		{
+			std::vector<ContactPair> stopped;
+			std::vector<ContactPair> started;
+
+			std::set_difference(m_activeContacts.begin(), m_activeContacts.end(), p_touching.begin(), p_touching.end(), std::back_inserter(stopped));
+			std::set_difference(p_touching.begin(), p_touching.end(), m_activeContacts.begin(), m_activeContacts.end(), std::back_inserter(started));
+			const std::set<ContactPair> newPairs(started.begin(), started.end());
+			const std::vector<ContactPair> touching(p_touching.begin(), p_touching.end());
+
+			// Stopped pairs stay registered until dispatched so Forget() can cancel them.
+			m_activeContacts.insert(started.begin(), started.end());
+
+			const auto emit = [this](const ContactPair& p_pair, EContactPhase p_phase) {
+				if (m_contactHandler && m_activeContacts.contains(p_pair))
+				{
+					m_contactHandler(p_pair.first, p_pair.second, p_phase);
+				}
+			};
+
+			for (const auto& pair : stopped)
+			{
+				emit(pair, EContactPhase::STOP);
+				m_activeContacts.erase(pair);
+			}
+
+			for (const auto& pair : touching)
+			{
+				if (newPairs.contains(pair))
+				{
+					emit(pair, EContactPhase::START);
+				}
+				emit(pair, EContactPhase::STAY);
+			}
+		}
+
+	private:
+		std::set<ContactPair> m_activeContacts;
+		ContactHandler m_contactHandler;
 	};
 
 	/**
@@ -138,9 +218,8 @@ namespace OvPhysics::Backend
 		return world;
 	}
 
-#if defined(OVPHYSICS_BULLET)
+	// Bullet is the fallback and is always compiled in.
 	std::unique_ptr<IPhysicsWorld> CreateBulletWorld(const PhysicsSettings& p_settings);
-#endif
 
 #if defined(OVPHYSICS_PHYSX)
 	std::unique_ptr<IPhysicsWorld> CreatePhysXWorld(const PhysicsSettings& p_settings);

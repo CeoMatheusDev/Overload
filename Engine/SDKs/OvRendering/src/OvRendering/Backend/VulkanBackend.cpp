@@ -4,7 +4,12 @@
 * @licence: MIT
 */
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
+#include <optional>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <vulkan/vulkan.hpp>
@@ -84,107 +89,117 @@ namespace OvRendering::Backend
 		std::string_view GetShadingLanguageVersion() const { return m_shadingLanguageVersion; }
 
 	private:
+		static bool Contains(const std::vector<vk::ExtensionProperties>& p_available, std::string_view p_name)
+		{
+			return std::any_of(p_available.begin(), p_available.end(), [p_name](const auto& p_extension) {
+				return p_name == p_extension.extensionName.data();
+			});
+		}
+
+		// Layers and extensions are only requested when present: instance creation
+		// fails otherwise, e.g. on machines without the Vulkan SDK installed.
 		void CreateInstance(bool p_debugMode)
 		{
-			vk::ApplicationInfo appInfo("Overload", 1, "Overload Engine", 1, VK_API_VERSION_1_3);
+			const uint32_t loaderVersion = vk::enumerateInstanceVersion();
+			if (loaderVersion < VK_API_VERSION_1_1)
+			{
+				throw std::runtime_error("Vulkan 1.1 or newer is required");
+			}
+
+			vk::ApplicationInfo appInfo("Overload", 1, "Overload Engine", 1, std::min(loaderVersion, VK_API_VERSION_1_3));
 
 			std::vector<const char*> layers;
 			std::vector<const char*> extensions;
 
+			const auto availableExtensions = vk::enumerateInstanceExtensionProperties();
+			const auto requestExtension = [&](const char* p_name) {
+				if (Contains(availableExtensions, p_name)) extensions.push_back(p_name);
+			};
+
 			if (p_debugMode)
 			{
-				layers.push_back("VK_LAYER_KHRONOS_validation");
-				extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+				constexpr const char* validationLayer = "VK_LAYER_KHRONOS_validation";
+				const auto availableLayers = vk::enumerateInstanceLayerProperties();
+				const bool hasValidation = std::any_of(availableLayers.begin(), availableLayers.end(), [&](const auto& p_layer) {
+					return std::string_view(validationLayer) == p_layer.layerName.data();
+				});
+
+				if (hasValidation) layers.push_back(validationLayer);
+				else OVLOG_WARNING("Vulkan validation layer not found");
+
+				requestExtension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 			}
 
-			extensions.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
-#ifdef VK_USE_PLATFORM_XCB_KHR
-			extensions.push_back(VK_KHR_XCB_SURFACE_EXTENSION_NAME);
-#elif defined(VK_USE_PLATFORM_XLIB_KHR)
-			extensions.push_back(VK_KHR_XLIB_SURFACE_EXTENSION_NAME);
-#elif defined(VK_USE_PLATFORM_WAYLAND_KHR)
-			extensions.push_back(VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME);
-#elif defined(VK_USE_PLATFORM_WIN32_KHR)
-			extensions.push_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
+			// Surface extensions, named literally to avoid the platform headers.
+			requestExtension(VK_KHR_SURFACE_EXTENSION_NAME);
+#if defined(_WIN32)
+			requestExtension("VK_KHR_win32_surface");
+#else
+			requestExtension("VK_KHR_xlib_surface");
 #endif
 
 			vk::InstanceCreateInfo createInfo({}, &appInfo, layers, extensions);
 			m_instance = vk::createInstanceUnique(createInfo);
 
-			uint32_t version = 0;
-			if (vk::enumerateInstanceVersion(&version) == vk::Result::eSuccess)
-			{
-				m_version = "Vulkan " + std::to_string(VK_API_VERSION_MAJOR(version)) + "." +
-					std::to_string(VK_API_VERSION_MINOR(version)) + "." +
-					std::to_string(VK_API_VERSION_PATCH(version));
-			}
-			else
-			{
-				m_version = "Vulkan Unknown";
-			}
+			m_version = "Vulkan " + std::to_string(VK_API_VERSION_MAJOR(loaderVersion)) + "." +
+				std::to_string(VK_API_VERSION_MINOR(loaderVersion)) + "." +
+				std::to_string(VK_API_VERSION_PATCH(loaderVersion));
 		}
 
+		static std::optional<uint32_t> FindGraphicsQueueFamily(vk::PhysicalDevice p_device)
+		{
+			const auto families = p_device.getQueueFamilyProperties();
+
+			for (uint32_t i = 0; i < families.size(); ++i)
+			{
+				if (families[i].queueFlags & vk::QueueFlagBits::eGraphics) return i;
+			}
+
+			return std::nullopt;
+		}
+
+		// Takes the first discrete GPU that can do graphics, or else the first device that can.
 		void PickPhysicalDevice()
 		{
-			auto devices = m_instance->enumeratePhysicalDevices();
-			for (const auto& device : devices)
+			for (const auto& device : m_instance->enumeratePhysicalDevices())
 			{
-				auto props = device.getProperties();
+				const auto family = FindGraphicsQueueFamily(device);
+				if (!family) continue;
 
-				// Prefer discrete GPU
-				if (props.deviceType == vk::PhysicalDeviceType::eDiscreteGpu)
+				const auto props = device.getProperties();
+				const bool discrete = props.deviceType == vk::PhysicalDeviceType::eDiscreteGpu;
+
+				if (!m_physicalDevice || discrete)
 				{
 					m_physicalDevice = device;
+					m_graphicsQueueFamily = *family;
 					m_deviceName = props.deviceName.data();
 					m_apiVersion = props.apiVersion;
 					m_vendor = GetVendorString(props.vendorID);
-					break;
 				}
+
+				if (discrete) break;
 			}
 
-			// Fallback to first device
-			if (!m_physicalDevice && !devices.empty())
+			if (!m_physicalDevice)
 			{
-				m_physicalDevice = devices[0];
-				auto props = m_physicalDevice.getProperties();
-				m_deviceName = props.deviceName.data();
-				m_apiVersion = props.apiVersion;
-				m_vendor = GetVendorString(props.vendorID);
+				throw std::runtime_error("No Vulkan device with a graphics queue was found");
 			}
 		}
 
 		void CreateLogicalDevice()
 		{
-			// Find queue families
-			auto queueProps = m_physicalDevice.getQueueFamilyProperties();
-			uint32_t graphicsQueueFamily = UINT32_MAX;
-
-			for (uint32_t i = 0; i < queueProps.size(); ++i)
-			{
-				if (queueProps[i].queueFlags & vk::QueueFlagBits::eGraphics)
-				{
-					graphicsQueueFamily = i;
-					break;
-				}
-			}
-
-			if (graphicsQueueFamily == UINT32_MAX)
-			{
-				OVLOG_ERROR("Failed to find graphics queue family");
-				return;
-			}
-
-			m_graphicsQueueFamily = graphicsQueueFamily;
-
 			float queuePriority = 1.0f;
-			vk::DeviceQueueCreateInfo queueInfo({}, graphicsQueueFamily, 1, &queuePriority);
+			vk::DeviceQueueCreateInfo queueInfo({}, m_graphicsQueueFamily, 1, &queuePriority);
 
 			vk::PhysicalDeviceFeatures deviceFeatures;
-			deviceFeatures.samplerAnisotropy = VK_TRUE;
+			deviceFeatures.samplerAnisotropy = m_physicalDevice.getFeatures().samplerAnisotropy;
 
-			std::vector<const char*> deviceExtensions = {
-				VK_KHR_SWAPCHAIN_EXTENSION_NAME
-			};
+			std::vector<const char*> deviceExtensions;
+			if (Contains(m_physicalDevice.enumerateDeviceExtensionProperties(), VK_KHR_SWAPCHAIN_EXTENSION_NAME))
+			{
+				deviceExtensions.push_back(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+			}
 
 			vk::DeviceCreateInfo deviceInfo;
 			deviceInfo.queueCreateInfoCount = 1;
@@ -194,7 +209,7 @@ namespace OvRendering::Backend
 			deviceInfo.pEnabledFeatures = &deviceFeatures;
 
 			m_device = m_physicalDevice.createDeviceUnique(deviceInfo);
-			m_graphicsQueue = m_device->getQueue(graphicsQueueFamily, 0);
+			m_graphicsQueue = m_device->getQueue(m_graphicsQueueFamily, 0);
 		}
 
 		void CreateCommandPool()
