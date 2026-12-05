@@ -4,6 +4,7 @@
 * @licence: MIT
 */
 
+#include <string>
 
 #include <OvMaths/FVector2.h>
 #include <OvMaths/FVector3.h>
@@ -12,274 +13,365 @@
 #include <OvMaths/FMatrix4.h>
 #include <OvMaths/FQuaternion.h>
 
-#include <sol/sol.hpp>
+#include <OvCore/Scripting/Lua/LuauBinding.h>
 
-void BindLuaMath(sol::state& p_luaState)
+namespace
 {
 	using namespace OvMaths;
+	using OvCore::Scripting::Luau::Overload;
+	using OvCore::Scripting::Luau::TypeName;
 
-	p_luaState.new_usertype<FVector2>("Vector2",
-		/* Constructors */
-		sol::constructors<
-			FVector2(),
-			FVector2(float, float)
-		>(),
+	// Type(...) goes through the class table's __call, which receives the
+	// class table itself as first argument. Type.new(...) does not.
+	void StripClassArgument(lua_State* p_state)
+	{
+		if (lua_istable(p_state, 1))
+			lua_remove(p_state, 1);
+	}
 
-		/* Operators */
-		sol::meta_function::addition, &FVector2::operator+,
-		sol::meta_function::subtraction, sol::resolve<FVector2(const FVector2&) const>(&FVector2::operator-),
-		sol::meta_function::unary_minus, sol::resolve<FVector2() const>(&FVector2::operator-),
-		sol::meta_function::multiplication, &FVector2::operator*,
-		sol::meta_function::division, &FVector2::operator/,
-		sol::meta_function::to_string, [](const FVector2& target) { return "(" + std::to_string(target.x) + "," + std::to_string(target.y) + ")"; },
+	int Vector2Ctor(lua_State* p_state)
+	{
+		StripClassArgument(p_state);
+		switch (lua_gettop(p_state))
+		{
+		case 0:
+			OvCore::Scripting::Luau::PushValue(p_state, FVector2());
+			return 1;
+		case 2:
+			OvCore::Scripting::Luau::PushValue(p_state, FVector2(
+				static_cast<float>(luaL_checknumber(p_state, 1)),
+				static_cast<float>(luaL_checknumber(p_state, 2))));
+			return 1;
+		default:
+			luaL_error(p_state, "Vector2 expects 0 or 2 arguments"); return 0;
+		}
+	}
 
-		/* Variables */
-		"x", &FVector2::x,
-		"y", &FVector2::y,
+	int Vector3Ctor(lua_State* p_state)
+	{
+		StripClassArgument(p_state);
+		switch (lua_gettop(p_state))
+		{
+		case 0:
+			OvCore::Scripting::Luau::PushValue(p_state, FVector3());
+			return 1;
+		case 3:
+			OvCore::Scripting::Luau::PushValue(p_state, FVector3(
+				static_cast<float>(luaL_checknumber(p_state, 1)),
+				static_cast<float>(luaL_checknumber(p_state, 2)),
+				static_cast<float>(luaL_checknumber(p_state, 3))));
+			return 1;
+		default:
+			luaL_error(p_state, "Vector3 expects 0 or 3 arguments"); return 0;
+		}
+	}
 
-		/* Static Consts */
-		"One", []() { return FVector2::One; },
-		"Zero", []() { return FVector2::Zero; },
+	int Vector4Ctor(lua_State* p_state)
+	{
+		StripClassArgument(p_state);
+		switch (lua_gettop(p_state))
+		{
+		case 0:
+			OvCore::Scripting::Luau::PushValue(p_state, FVector4());
+			return 1;
+		case 4:
+			OvCore::Scripting::Luau::PushValue(p_state, FVector4(
+				static_cast<float>(luaL_checknumber(p_state, 1)),
+				static_cast<float>(luaL_checknumber(p_state, 2)),
+				static_cast<float>(luaL_checknumber(p_state, 3)),
+				static_cast<float>(luaL_checknumber(p_state, 4))));
+			return 1;
+		default:
+			luaL_error(p_state, "Vector4 expects 0 or 4 arguments"); return 0;
+		}
+	}
 
-		/* Methods */
-		"Length", &FVector2::Length,
-		"Dot", &FVector2::Dot,
-		"Normalize", &FVector2::Normalize,
-		"Lerp", &FVector2::Lerp,
-		"AngleBetween", &FVector2::AngleBetween
-	);
+	int Matrix3Ctor(lua_State* p_state)
+	{
+		StripClassArgument(p_state);
+		switch (lua_gettop(p_state))
+		{
+		case 0:
+			OvCore::Scripting::Luau::PushValue(p_state, FMatrix3());
+			return 1;
+		case 1:
+			OvCore::Scripting::Luau::PushValue(p_state, FMatrix3(
+				static_cast<float>(luaL_checknumber(p_state, 1))));
+			return 1;
+		case 9:
+			OvCore::Scripting::Luau::PushValue(p_state, FMatrix3(
+				static_cast<float>(luaL_checknumber(p_state, 1)),
+				static_cast<float>(luaL_checknumber(p_state, 2)),
+				static_cast<float>(luaL_checknumber(p_state, 3)),
+				static_cast<float>(luaL_checknumber(p_state, 4)),
+				static_cast<float>(luaL_checknumber(p_state, 5)),
+				static_cast<float>(luaL_checknumber(p_state, 6)),
+				static_cast<float>(luaL_checknumber(p_state, 7)),
+				static_cast<float>(luaL_checknumber(p_state, 8)),
+				static_cast<float>(luaL_checknumber(p_state, 9))));
+			return 1;
+		default:
+			luaL_error(p_state, "Matrix3 expects 0, 1 or 9 arguments"); return 0;
+		}
+	}
 
-	p_luaState.new_usertype<FVector3>("Vector3",
-		/* Constructors */
-		sol::constructors<
-			FVector3(),
-			FVector3(float, float, float)
-		>(),
+	int Matrix4Ctor(lua_State* p_state)
+	{
+		StripClassArgument(p_state);
+		switch (lua_gettop(p_state))
+		{
+		case 0:
+			OvCore::Scripting::Luau::PushValue(p_state, FMatrix4());
+			return 1;
+		case 16:
+			OvCore::Scripting::Luau::PushValue(p_state, FMatrix4(
+				static_cast<float>(luaL_checknumber(p_state, 1)),
+				static_cast<float>(luaL_checknumber(p_state, 2)),
+				static_cast<float>(luaL_checknumber(p_state, 3)),
+				static_cast<float>(luaL_checknumber(p_state, 4)),
+				static_cast<float>(luaL_checknumber(p_state, 5)),
+				static_cast<float>(luaL_checknumber(p_state, 6)),
+				static_cast<float>(luaL_checknumber(p_state, 7)),
+				static_cast<float>(luaL_checknumber(p_state, 8)),
+				static_cast<float>(luaL_checknumber(p_state, 9)),
+				static_cast<float>(luaL_checknumber(p_state, 10)),
+				static_cast<float>(luaL_checknumber(p_state, 11)),
+				static_cast<float>(luaL_checknumber(p_state, 12)),
+				static_cast<float>(luaL_checknumber(p_state, 13)),
+				static_cast<float>(luaL_checknumber(p_state, 14)),
+				static_cast<float>(luaL_checknumber(p_state, 15)),
+				static_cast<float>(luaL_checknumber(p_state, 16))));
+			return 1;
+		default:
+			luaL_error(p_state, "Matrix4 expects 0 or 16 arguments"); return 0;
+		}
+	}
 
-		/* Operators */
-		sol::meta_function::addition, &FVector3::operator+,
-		sol::meta_function::subtraction, sol::resolve<FVector3(const FVector3&) const>(&FVector3::operator-),
-		sol::meta_function::unary_minus, sol::resolve<FVector3() const>(&FVector3::operator-),
-		sol::meta_function::multiplication, sol::overload(
-			sol::resolve<FVector3(float) const>(&FVector3::operator*),
-			sol::resolve<FVector3(const FVector3&) const>(&FVector3::operator*)
-		),
-		sol::meta_function::division, &FVector3::operator/,
-		sol::meta_function::to_string, [](const FVector3& target) { return "(" + std::to_string(target.x) + "," + std::to_string(target.y) + "," + std::to_string(target.z) + ")"; },
+	int QuaternionCtor(lua_State* p_state)
+	{
+		StripClassArgument(p_state);
+		switch (lua_gettop(p_state))
+		{
+		case 0:
+			OvCore::Scripting::Luau::PushValue(p_state, FQuaternion());
+			return 1;
+		case 1:
+			if (lua_type(p_state, 1) == LUA_TUSERDATA)
+				OvCore::Scripting::Luau::PushValue(p_state,
+					FQuaternion(*OvCore::Scripting::Luau::Check<FVector3>(p_state, 1)));
+			else
+				OvCore::Scripting::Luau::PushValue(p_state,
+					FQuaternion(static_cast<float>(luaL_checknumber(p_state, 1))));
+			return 1;
+		case 4:
+			OvCore::Scripting::Luau::PushValue(p_state, FQuaternion(
+				static_cast<float>(luaL_checknumber(p_state, 1)),
+				static_cast<float>(luaL_checknumber(p_state, 2)),
+				static_cast<float>(luaL_checknumber(p_state, 3)),
+				static_cast<float>(luaL_checknumber(p_state, 4))));
+			return 1;
+		default:
+			luaL_error(p_state, "Quaternion expects 0, 1 or 4 arguments"); return 0;
+		}
+	}
+}
 
-		/* Variables */
-		"x", &FVector3::x,
-		"y", &FVector3::y,
-		"z", &FVector3::z,
+void BindLuaMath(lua_State* p_luaState)
+{
+	using namespace OvMaths;
+	using OvCore::Scripting::Luau::Class;
 
-		/* Static Consts */
-		"One", []() { return FVector3::One; },
-		"Zero", []() { return FVector3::Zero; },
-		"Forward", []() { return FVector3::Forward; },
-		"Up", []() { return FVector3::Up; },
-		"Right", []() { return FVector3::Right; },
-		"Backward", []() { return -FVector3::Forward; },
-		"Down", []() { return -FVector3::Up; },
-		"Left", []() { return -FVector3::Right; },
+	// Vector2
+	Class<FVector2>(p_luaState, "Vector2")
+		.Ctor(&Vector2Ctor)
+		.Meta("__add", &FVector2::operator+)
+		.Meta("__sub", static_cast<FVector2(FVector2::*)(const FVector2&) const>(&FVector2::operator-))
+		.Meta("__unm", static_cast<FVector2(FVector2::*)() const>(&FVector2::operator-))
+		.Meta("__mul", &FVector2::operator*)
+		.Meta("__div", &FVector2::operator/)
+		.Meta("__tostring", [](const FVector2& target) {
+			return "(" + std::to_string(target.x) + "," + std::to_string(target.y) + ")";
+		})
+		.Field("x", &FVector2::x)
+		.Field("y", &FVector2::y)
+		.Static("One", []() { return FVector2::One; })
+		.Static("Zero", []() { return FVector2::Zero; })
+		.Method("Length", &FVector2::Length)
+		.Method("Dot", &FVector2::Dot)
+		.Method("Normalize", &FVector2::Normalize)
+		.Method("Lerp", &FVector2::Lerp)
+		.Method("AngleBetween", &FVector2::AngleBetween);
 
-		/* Methods */
-		"Length", &FVector3::Length,
-		"Dot", &FVector3::Dot,
-		"Cross", &FVector3::Cross,
-		"Normalize", &FVector3::Normalize,
-		"Lerp", &FVector3::Lerp,
-		"AngleBetween", &FVector3::AngleBetween,
-		"Distance", &FVector3::Distance
-	);
+	// Vector3
+	Class<FVector3>(p_luaState, "Vector3")
+		.Ctor(&Vector3Ctor)
+		.Meta("__add", &FVector3::operator+)
+		.Meta("__sub", static_cast<FVector3(FVector3::*)(const FVector3&) const>(&FVector3::operator-))
+		.Meta("__unm", static_cast<FVector3(FVector3::*)() const>(&FVector3::operator-))
+		.Meta("__mul", Overload(
+			static_cast<FVector3(FVector3::*)(float) const>(&FVector3::operator*),
+			static_cast<FVector3(FVector3::*)(const FVector3&) const>(&FVector3::operator*)))
+		.Meta("__div", &FVector3::operator/)
+		.Meta("__tostring", [](const FVector3& target) {
+			return "(" + std::to_string(target.x) + "," + std::to_string(target.y) + "," + std::to_string(target.z) + ")";
+		})
+		.Field("x", &FVector3::x)
+		.Field("y", &FVector3::y)
+		.Field("z", &FVector3::z)
+		.Static("One", []() { return FVector3::One; })
+		.Static("Zero", []() { return FVector3::Zero; })
+		.Static("Forward", []() { return FVector3::Forward; })
+		.Static("Up", []() { return FVector3::Up; })
+		.Static("Right", []() { return FVector3::Right; })
+		.Static("Backward", []() { return -FVector3::Forward; })
+		.Static("Down", []() { return -FVector3::Up; })
+		.Static("Left", []() { return -FVector3::Right; })
+		.Method("Length", &FVector3::Length)
+		.Method("Dot", &FVector3::Dot)
+		.Method("Cross", &FVector3::Cross)
+		.Method("Normalize", &FVector3::Normalize)
+		.Method("Lerp", &FVector3::Lerp)
+		.Method("AngleBetween", &FVector3::AngleBetween)
+		.Method("Distance", &FVector3::Distance);
 
-	p_luaState.new_usertype<FVector4>("Vector4",
-		/* Constructors */
-		sol::constructors<
-			FVector4(),
-			FVector4(float, float, float, float)
-		>(),
+	// Vector4
+	Class<FVector4>(p_luaState, "Vector4")
+		.Ctor(&Vector4Ctor)
+		.Meta("__add", &FVector4::operator+)
+		.Meta("__sub", static_cast<FVector4(FVector4::*)(const FVector4&) const>(&FVector4::operator-))
+		.Meta("__unm", static_cast<FVector4(FVector4::*)() const>(&FVector4::operator-))
+		.Meta("__mul", &FVector4::operator*)
+		.Meta("__div", &FVector4::operator/)
+		.Meta("__tostring", [](const FVector4& target) {
+			return "(" + std::to_string(target.x) + "," + std::to_string(target.y) + "," +
+				std::to_string(target.z) + "," + std::to_string(target.w) + ")";
+		})
+		.Field("x", &FVector4::x)
+		.Field("y", &FVector4::y)
+		.Field("z", &FVector4::z)
+		.Field("w", &FVector4::w)
+		.Static("One", []() { return FVector4::One; })
+		.Static("Zero", []() { return FVector4::Zero; })
+		.Method("Length", &FVector4::Length)
+		.Method("Dot", &FVector4::Dot)
+		.Method("Normalize", &FVector4::Normalize)
+		.Method("Lerp", &FVector4::Lerp);
 
-		/* Operators */
-		sol::meta_function::addition, &FVector4::operator+,
-		sol::meta_function::subtraction, sol::resolve<FVector4(const FVector4&) const>(&FVector4::operator-),
-		sol::meta_function::unary_minus, sol::resolve<FVector4() const>(&FVector4::operator-),
-		sol::meta_function::multiplication, &FVector4::operator*,
-		sol::meta_function::division, &FVector4::operator/,
-		sol::meta_function::to_string, [](const FVector4& target) { return "(" + std::to_string(target.x) + "," + std::to_string(target.y) + "," + std::to_string(target.z) + "," + std::to_string(target.w) + ")"; },
+	// Matrix3
+	Class<FMatrix3>(p_luaState, "Matrix3")
+		.Ctor(&Matrix3Ctor)
+		.Meta("__add", &FMatrix3::operator+)
+		.Meta("__sub", &FMatrix3::operator-)
+		.Meta("__mul", Overload(
+			static_cast<FMatrix3(FMatrix3::*)(float) const>(&FMatrix3::operator*),
+			static_cast<FVector3(FMatrix3::*)(const FVector3&) const>(&FMatrix3::operator*),
+			static_cast<FMatrix3(FMatrix3::*)(const FMatrix3&) const>(&FMatrix3::operator*)))
+		.Meta("__div", Overload(
+			static_cast<FMatrix3(FMatrix3::*)(float) const>(&FMatrix3::operator/),
+			static_cast<FMatrix3(FMatrix3::*)(const FMatrix3&) const>(&FMatrix3::operator/)))
+		.Meta("__tostring", [](const FMatrix3&) { return std::string("Can't show matrix as string for now"); })
+		.Static("Identity", []() { return FMatrix3::Identity; })
+		.Method("IsIdentity", &FMatrix3::IsIdentity)
+		.Method("Determinant", &FMatrix3::Determinant)
+		.Method("Transpose", &FMatrix3::Transpose)
+		.Method("Cofactor", &FMatrix3::Cofactor)
+		.Method("Minor", &FMatrix3::Minor)
+		.Method("Adjoint", &FMatrix3::Adjoint)
+		.Method("Inverse", &FMatrix3::Inverse)
+		.Method("Translation", &FMatrix3::Translation)
+		.Method("Translate", &FMatrix3::Translate)
+		.Method("Rotation", &FMatrix3::Rotation)
+		.Method("Rotate", &FMatrix3::Rotate)
+		.Method("Scaling", &FMatrix3::Scaling)
+		.Method("Scale", &FMatrix3::Scale)
+		.Method("GetRow", &FMatrix3::GetRow)
+		.Method("GetColumn", &FMatrix3::GetColumn)
+		.Method("Get", [](FMatrix3& target, int row, int col) { return target(row, col); })
+		.Method("Set", [](FMatrix3& target, int row, int col, float value) { target(row, col) = value; });
 
-		/* Variables */
-		"x", &FVector4::x,
-		"y", &FVector4::y,
-		"z", &FVector4::z,
-		"w", &FVector4::w,
+	// Matrix4
+	Class<FMatrix4>(p_luaState, "Matrix4")
+		.Ctor(&Matrix4Ctor)
+		.Meta("__add", &FMatrix4::operator+)
+		.Meta("__sub", Overload(
+			static_cast<FMatrix4(FMatrix4::*)(float) const>(&FMatrix4::operator-),
+			static_cast<FMatrix4(FMatrix4::*)(const FMatrix4&) const>(&FMatrix4::operator-)))
+		.Meta("__mul", Overload(
+			static_cast<FMatrix4(FMatrix4::*)(float) const>(&FMatrix4::operator*),
+			static_cast<FVector4(FMatrix4::*)(const FVector4&) const>(&FMatrix4::operator*),
+			static_cast<FMatrix4(FMatrix4::*)(const FMatrix4&) const>(&FMatrix4::operator*)))
+		.Meta("__div", Overload(
+			static_cast<FMatrix4(FMatrix4::*)(float) const>(&FMatrix4::operator/),
+			static_cast<FMatrix4(FMatrix4::*)(const FMatrix4&) const>(&FMatrix4::operator/)))
+		.Meta("__tostring", [](const FMatrix4&) { return std::string("Can't show matrix as string for now"); })
+		.Static("Identity", []() { return FMatrix4::Identity; })
+		.Method("IsIdentity", &FMatrix4::IsIdentity)
+		.Method("Determinant", &FMatrix4::Determinant)
+		.Method("Transpose", &FMatrix4::Transpose)
+		.Method("Minor", &FMatrix4::GetMinor)
+		.Method("Inverse", &FMatrix4::Inverse)
+		.Method("Translation", &FMatrix4::Translation)
+		.Method("Translate", &FMatrix4::Translate)
+		.Method("RotationOnAxisX", &FMatrix4::RotationOnAxisX)
+		.Method("RotateOnAxisX", &FMatrix4::RotateOnAxisX)
+		.Method("RotationOnAxisY", &FMatrix4::RotationOnAxisY)
+		.Method("RotateOnAxisY", &FMatrix4::RotateOnAxisY)
+		.Method("RotationOnAxisZ", &FMatrix4::RotationOnAxisZ)
+		.Method("RotateOnAxisZ", &FMatrix4::RotateOnAxisZ)
+		.Method("RotationYXZ", &FMatrix4::RotationYXZ)
+		.Method("RotateYXZ", &FMatrix4::RotateYXZ)
+		.Method("Rotation", &FMatrix4::Rotation)
+		.Method("Rotate", &FMatrix4::Rotate)
+		.Method("Scaling", &FMatrix4::Scaling)
+		.Method("Scale", &FMatrix4::Scale)
+		.Method("GetRow", &FMatrix4::GetRow)
+		.Method("GetColumn", &FMatrix4::GetColumn)
+		.Method("CreatePerspective", &FMatrix4::CreatePerspective)
+		.Method("CreateView", &FMatrix4::CreateView)
+		.Method("CreateFrustum", &FMatrix4::CreateFrustum)
+		.Method("Get", [](FMatrix4& target, int row, int col) { return target(row, col); })
+		.Method("Set", [](FMatrix4& target, int row, int col, float value) { target(row, col) = value; });
 
-		/* Static Consts */
-		"One", []() { return FVector4::One; },
-		"Zero", []() { return FVector4::Zero; },
-
-		/* Methods */
-		"Length", &FVector4::Length,
-		"Dot", &FVector4::Dot,
-		"Normalize", &FVector4::Normalize,
-		"Lerp", &FVector4::Lerp
-		);
-
-	p_luaState.new_usertype<FMatrix3>("Matrix3",
-		/* Constructors */
-		sol::constructors<
-			FMatrix3(),
-			FMatrix3(float),
-			FMatrix3(float, float, float, float, float, float, float, float, float)
-		>(),
-
-		/* Operators */
-		sol::meta_function::addition, &FMatrix3::operator+,
-		sol::meta_function::subtraction, &FMatrix3::operator-,
-		sol::meta_function::multiplication, sol::overload(
-			sol::resolve<FMatrix3(float) const>(&FMatrix3::operator*),
-			sol::resolve<FVector3(const FVector3&) const>(&FMatrix3::operator*),
-			sol::resolve<FMatrix3(const FMatrix3&) const>(&FMatrix3::operator*)
-		),
-		sol::meta_function::division, sol::overload(
-			sol::resolve<FMatrix3(float) const>(&FMatrix3::operator/),
-			sol::resolve<FMatrix3(const FMatrix3&) const>(&FMatrix3::operator/)
-		),
-		sol::meta_function::to_string, [](const FMatrix3& target) { return "Can't show matrix as string for now"; },
-
-		/* Static Consts */
-		"Identity", []() { return FMatrix3::Identity; },
-
-		/* Methods */
-		"IsIdentity", &FMatrix3::IsIdentity,
-		"Determinant", &FMatrix3::Determinant,
-		"Transpose", &FMatrix3::Transpose,
-		"Cofactor", &FMatrix3::Cofactor,
-		"Minor", &FMatrix3::Minor,
-		"Adjoint", &FMatrix3::Adjoint,
-		"Inverse", &FMatrix3::Inverse,
-		"Translation", &FMatrix3::Translation,
-		"Translate", &FMatrix3::Translate,
-		"Rotation", &FMatrix3::Rotation,
-		"Rotate", &FMatrix3::Rotate,
-		"Scaling", &FMatrix3::Scaling,
-		"Scale", &FMatrix3::Scale,
-		"GetRow", &FMatrix3::GetRow,
-		"GetColumn", &FMatrix3::GetColumn,
-		"Get", [](FMatrix3& target, int row, int col) { return target(row, col); },
-		"Set", [](FMatrix3& target, int row, int col, float value) { target(row, col) = value; }
-	);
-
-	p_luaState.new_usertype<FMatrix4>("Matrix4",
-		/* Constructors */
-		sol::constructors<
-			FMatrix4(),
-			FMatrix4(float, float, float, float, float, float, float, float, float, float, float, float, float, float, float, float)
-		>(),
-
-		/* Operators */
-		sol::meta_function::addition, &FMatrix4::operator+,
-		sol::meta_function::subtraction, sol::overload(
-			sol::resolve<FMatrix4(float) const>(&FMatrix4::operator-),
-			sol::resolve<FMatrix4(const FMatrix4&) const>(&FMatrix4::operator-)
-		),
-		sol::meta_function::multiplication, sol::overload(
-			sol::resolve<FMatrix4(float) const>(&FMatrix4::operator*),
-			sol::resolve<FVector4(const FVector4&) const>(&FMatrix4::operator*),
-			sol::resolve<FMatrix4(const FMatrix4&) const>(&FMatrix4::operator*)
-		),
-		sol::meta_function::division, sol::overload(
-			sol::resolve<FMatrix4(float) const>(&FMatrix4::operator/),
-			sol::resolve<FMatrix4(const FMatrix4&) const>(&FMatrix4::operator/)
-		),
-		sol::meta_function::to_string, [](const FMatrix4& target) { return "Can't show matrix as string for now"; },
-
-		/* Static Consts */
-		"Identity", []() { return FMatrix4::Identity; },
-
-		/* Methods */
-		"IsIdentity", &FMatrix4::IsIdentity,
-		"Determinant", &FMatrix4::Determinant,
-		"Transpose", &FMatrix4::Transpose,
-		"Minor", &FMatrix4::GetMinor,
-		"Inverse", &FMatrix4::Inverse,
-		"Translation", &FMatrix4::Translation,
-		"Translate", &FMatrix4::Translate,
-		"RotationOnAxisX", &FMatrix4::RotationOnAxisX,
-		"RotateOnAxisX", &FMatrix4::RotateOnAxisX,
-		"RotationOnAxisY", &FMatrix4::RotationOnAxisY,
-		"RotateOnAxisY", &FMatrix4::RotateOnAxisY,
-		"RotationOnAxisZ", &FMatrix4::RotationOnAxisZ,
-		"RotateOnAxisZ", &FMatrix4::RotateOnAxisZ,
-		"RotationYXZ", &FMatrix4::RotationYXZ,
-		"RotateYXZ", &FMatrix4::RotateYXZ,
-		"Rotation", &FMatrix4::Rotation,
-		"Rotate", &FMatrix4::Rotate,
-		"Scaling", &FMatrix4::Scaling,
-		"Scale", &FMatrix4::Scale,
-		"GetRow", &FMatrix4::GetRow,
-		"GetColumn", &FMatrix4::GetColumn,
-		"CreatePerspective", &FMatrix4::CreatePerspective,
-		"CreateView", &FMatrix4::CreateView,
-		"CreateFrustum", &FMatrix4::CreateFrustum,
-		"Get", [](FMatrix4& target, int row, int col) { return target(row, col); },
-		"Set", [](FMatrix4& target, int row, int col, float value) { target(row, col) = value; }
-	);
-
-	
-
-	p_luaState.new_usertype<FQuaternion>("Quaternion",
-		/* Constructors */
-		sol::constructors
-		<
-		FQuaternion(),
-		FQuaternion(float),
-		FQuaternion(float, float, float, float),
-		FQuaternion(const FVector3&)
-		>(),
-
-		/* Operators */
-		sol::meta_function::addition, &FQuaternion::operator+,
-		sol::meta_function::subtraction, &FQuaternion::operator-,
-		sol::meta_function::division, &FQuaternion::operator/,
-		sol::meta_function::multiplication, sol::overload
-		(
-			sol::resolve<FQuaternion(float) const>(&FQuaternion::operator*),
-			sol::resolve<FQuaternion(const FQuaternion&) const>(&FQuaternion::operator*),
-			sol::resolve<FMatrix3(const FMatrix3&) const>(&FQuaternion::operator*),
-			sol::resolve<FVector3(const FVector3&) const>(&FQuaternion::operator*)
-		),
-		sol::meta_function::to_string, [](const FQuaternion& target) { return "(" + std::to_string(target.x) + "," + std::to_string(target.y) + "," + std::to_string(target.z) + "," + std::to_string(target.w) + ")"; },
-
-		/* Methods */
-		"IsIdentity", &FQuaternion::IsIdentity,
-		"IsPure", &FQuaternion::IsPure,
-		"IsNormalized", &FQuaternion::IsNormalized,
-		"Dot", &FQuaternion::DotProduct,
-		"Normalize", &FQuaternion::Normalize,
-		"Length", &FQuaternion::Length,
-		"LengthSquare", &FQuaternion::LengthSquare,
-		"GetAngle", &FQuaternion::GetAngle,
-		"GetRotationAxis", &FQuaternion::GetRotationAxis,
-		"Inverse", &FQuaternion::Inverse,
-		"Conjugate", &FQuaternion::Conjugate,
-		"Square", &FQuaternion::Square,
-		"GetAxisAndAngle", &FQuaternion::GetAxisAndAngle,
-		"AngularDistance", &FQuaternion::AngularDistance,
-		"Lerp", &FQuaternion::Lerp,
-		"Slerp", &FQuaternion::Slerp,
-		"Nlerp", &FQuaternion::Nlerp,
-		"RotatePoint", sol::overload(
-			sol::resolve<FVector3(const FVector3&, const FQuaternion&)>(&FQuaternion::RotatePoint), // Rotate without pivot
-			sol::resolve<FVector3(const FVector3&, const FQuaternion&, const FVector3&)>(&FQuaternion::RotatePoint) // Rotate with pivot
-		),
-		"EulerAngles", &FQuaternion::EulerAngles,
-		"ToMatrix3", &FQuaternion::ToMatrix3,
-		"ToMatrix4", &FQuaternion::ToMatrix4,
-
-		/* Variables */
-		"x", &FQuaternion::x,
-		"y", &FQuaternion::y,
-		"z", &FQuaternion::z,
-		"w", &FQuaternion::w
-	);
+	// Quaternion
+	Class<FQuaternion>(p_luaState, "Quaternion")
+		.Ctor(&QuaternionCtor)
+		.Meta("__add", &FQuaternion::operator+)
+		.Meta("__sub", &FQuaternion::operator-)
+		.Meta("__div", &FQuaternion::operator/)
+		.Meta("__mul", Overload(
+			static_cast<FQuaternion(FQuaternion::*)(const float) const>(&FQuaternion::operator*),
+			static_cast<FQuaternion(FQuaternion::*)(const FQuaternion&) const>(&FQuaternion::operator*),
+			static_cast<FMatrix3(FQuaternion::*)(const FMatrix3&) const>(&FQuaternion::operator*),
+			static_cast<FVector3(FQuaternion::*)(const FVector3&) const>(&FQuaternion::operator*)))
+		.Meta("__tostring", [](const FQuaternion& target) {
+			return "(" + std::to_string(target.x) + "," + std::to_string(target.y) + "," +
+				std::to_string(target.z) + "," + std::to_string(target.w) + ")";
+		})
+		.Method("IsIdentity", &FQuaternion::IsIdentity)
+		.Method("IsPure", &FQuaternion::IsPure)
+		.Method("IsNormalized", &FQuaternion::IsNormalized)
+		.Method("Dot", &FQuaternion::DotProduct)
+		.Method("Normalize", &FQuaternion::Normalize)
+		.Method("Length", &FQuaternion::Length)
+		.Method("LengthSquare", &FQuaternion::LengthSquare)
+		.Method("GetAngle", &FQuaternion::GetAngle)
+		.Method("GetRotationAxis", &FQuaternion::GetRotationAxis)
+		.Method("Inverse", &FQuaternion::Inverse)
+		.Method("Conjugate", &FQuaternion::Conjugate)
+		.Method("Square", &FQuaternion::Square)
+		.Method("GetAxisAndAngle", &FQuaternion::GetAxisAndAngle)
+		.Method("AngularDistance", &FQuaternion::AngularDistance)
+		.Method("Lerp", &FQuaternion::Lerp)
+		.Method("Slerp", &FQuaternion::Slerp)
+		.Method("Nlerp", &FQuaternion::Nlerp)
+		.Method("RotatePoint", Overload(
+			static_cast<FVector3(*)(const FVector3&, const FQuaternion&)>(&FQuaternion::RotatePoint),
+			static_cast<FVector3(*)(const FVector3&, const FQuaternion&, const FVector3&)>(&FQuaternion::RotatePoint)))
+		.Method("EulerAngles", &FQuaternion::EulerAngles)
+		.Method("ToMatrix3", &FQuaternion::ToMatrix3)
+		.Method("ToMatrix4", &FQuaternion::ToMatrix4)
+		.Field("x", &FQuaternion::x)
+		.Field("y", &FQuaternion::y)
+		.Field("z", &FQuaternion::z)
+		.Field("w", &FQuaternion::w);
 }

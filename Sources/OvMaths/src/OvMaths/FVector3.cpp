@@ -93,7 +93,7 @@ OvMaths::FVector3& OvMaths::FVector3::operator/=(float p_scalar)
 	return *this;
 }
 
-bool OvMaths::FVector3::operator==(const FVector3 & p_other)
+bool OvMaths::FVector3::operator==(const FVector3 & p_other) const
 {
 	return
 		this->x == p_other.x &&

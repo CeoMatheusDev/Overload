@@ -10,36 +10,65 @@
 #include <string>
 #include <utility>
 
-#include <sol/sol.hpp>
+#include <lua.h>
+
+#include <OvCore/Scripting/Lua/LuauBinding.h>
 
 namespace OvCore::Scripting
 {
-	// Resolve the callback for every invocation: Lua scripts may replace methods
-	// dynamically or provide them through a metatable. Use stack references so
-	// the common missing-callback path never allocates a Lua registry reference.
-	template<typename... Args>
-	std::optional<std::string> InvokeLuaCallback(const sol::table& p_table, const char* p_name, Args&&... p_args)
+	/**
+	* Pushes a callback argument preserving engine object identity.
+	*/
+	template<typename T>
+	void PushArgument(lua_State* p_state, T&& p_value)
 	{
-		auto* state = p_table.lua_state();
-		const int initialTop = lua_gettop(state);
+		using U = std::remove_cv_t<std::remove_reference_t<T>>;
+
+		if constexpr (std::is_reference_v<T> && Luau::IsBindableClass<U>::value)
+			Luau::PushRef<U>(p_state, std::addressof(p_value));
+		else
+			Luau::PushValue(p_state, std::forward<T>(p_value));
+	}
+
+	/**
+	* Resolves the callback for every invocation: Luau scripts may replace
+	* methods dynamically or provide them through a metatable.
+	*/
+	template<typename... Args>
+	std::optional<std::string> InvokeLuaCallback(
+		lua_State* p_state,
+		int p_tableRef,
+		const char* p_name,
+		Args&&... p_args
+	)
+	{
+		const int initialTop = lua_gettop(p_state);
 		struct StackRestore
 		{
 			lua_State* state;
 			int top;
 			~StackRestore() { lua_settop(state, top); }
-		} restore{state, initialTop};
+		} restore{ p_state, initialTop };
 
-		p_table.push();
-		lua_getfield(state, -1, p_name);
-		if (lua_isnil(state, -1)) return std::nullopt;
+		lua_getref(p_state, p_tableRef);
+		if (!lua_istable(p_state, -1))
+			return std::string("Invalid script table");
 
-		sol::stack_protected_function callback(state, -1);
-		auto result = callback.call(p_table, std::forward<Args>(p_args)...);
-		if (!result.valid())
+		lua_getfield(p_state, -1, p_name);
+		if (lua_isnil(p_state, -1))
+			return std::nullopt;
+
+		lua_pushvalue(p_state, -2); // self
+		int argumentCount = 1;
+		(PushArgument(p_state, std::forward<Args>(p_args)), ...);
+		argumentCount += static_cast<int>(sizeof...(Args));
+
+		if (lua_pcall(p_state, argumentCount, 0, 0) != LUA_OK)
 		{
-			sol::error error = result;
-			return std::string(error.what());
+			const char* error = lua_tostring(p_state, -1);
+			return error ? std::string(error) : std::string("Unknown Luau error");
 		}
+
 		return std::nullopt;
 	}
 }

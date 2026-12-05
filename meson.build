@@ -11,7 +11,7 @@ if get_option('publish') and get_option('buildtype') != 'release'
   error('Publish requires --buildtype=release')
 endif
 version_define = '-DOVERLOAD_VERSION="' + import('fs').read('VERSION.txt').strip() + '"'
-common_args = ['-DLUA_SCRIPTING', '-DSOL_NO_LUA_HPP', version_define]
+common_args = ['-DLUA_SCRIPTING', version_define]
 if get_option('buildtype') == 'debug'
   common_args += ['-DDEBUG', '-D_DEBUG']
 endif
@@ -24,12 +24,34 @@ if cpp.get_id() == 'msvc'
 endif
 
 subdir('build-aux')
+
+# PhysX SDK paths (using relative paths for source, absolute for libs)
+physx_include = include_directories('SDK/PhysX-5.13.0/Source/physx/include')
+physx_lib_dir = '/home/matheus/Documentos/Nova pasta (2)/SDK/PhysX-5.13.0/Source/physx/lib/bin/linux.x86_64/release'
+physx_libs = [
+  cpp.find_library('PhysX_static_64', dirs: physx_lib_dir),
+  cpp.find_library('PhysXCommon_static_64', dirs: physx_lib_dir),
+  cpp.find_library('PhysXFoundation_static_64', dirs: physx_lib_dir),
+  cpp.find_library('PhysXExtensions_static_64', dirs: physx_lib_dir),
+  cpp.find_library('PhysXPvdSDK_static_64', dirs: physx_lib_dir),
+]
+
+# Vulkan SDK paths
+vulkan_include = include_directories('SDK/Vulkan-1.4.357.0/x86_64/include')
+vulkan_lib_dir = '/home/matheus/Documentos/Nova pasta (2)/SDK/Vulkan-1.4.357.0/x86_64/lib/VulkanLoader/lib'
+vulkan_libs = [cpp.find_library('vulkan', dirs: vulkan_lib_dir)]
+
 inc = include_directories('Sources/OvAudio/include', 'Sources/OvCore/include', 'Sources/OvDebug/include',
   'Sources/OvMaths/include', 'Sources/OvPhysics/include', 'Sources/OvRendering/include',
   'Sources/OvTools/include', 'Sources/OvUI/include', 'Sources/OvWindowing/include',
   'Sources/OvEditor/include', 'Sources/OvGame/include', 'Dependencies/baregl/include', 'Dependencies/baregl/src',
   'Dependencies/bullet3/bullet', 'Dependencies/soloud/include', 'Dependencies/ImGui/include',
-  'Dependencies/glfw/include', 'Dependencies/lua/include', 'Dependencies/sol/include',
+  'Dependencies/glfw/include',
+  'SDK/Luau-0.746/Source/VM/include', 'SDK/Luau-0.746/Source/VM/src',
+  'SDK/Luau-0.746/Source/Compiler/include', 'SDK/Luau-0.746/Source/Ast/include',
+  'SDK/Luau-0.746/Source/Bytecode/include', 'SDK/Luau-0.746/Source/Common/include',
+  'SDK/PhysX-5.13.0/Source/physx/include',
+  'SDK/Vulkan-1.4.357.0/x86_64/include',
   'Dependencies/tinyxml2/include', 'Dependencies/tracy', 'Dependencies/freetype/include',
   'Dependencies/freetype/src', 'Dependencies/stb_image/include', 'Dependencies/assimp',
   'Dependencies/assimp/include', 'Dependencies/assimp/code', 'Dependencies/assimp/contrib',
@@ -38,6 +60,10 @@ inc = include_directories('Sources/OvAudio/include', 'Sources/OvCore/include', '
   'Dependencies/assimp/contrib/rapidjson/include', 'Dependencies/assimp/contrib/utf8cpp/source')
 
 platform_deps = [dependency('threads')]
+# PhysX libraries
+platform_deps += physx_libs
+# Vulkan library
+platform_deps += vulkan_libs
 platform_args = []
 if windows
   foreach lib : ['opengl32', 'gdi32', 'user32', 'shell32', 'ole32', 'winmm', 'dbghelp', 'ws2_32']
@@ -64,7 +90,7 @@ vendor_libs += static_library('bullet3', bullet3_sources, include_directories: i
 vendor_libs += static_library('freetype', freetype_sources, include_directories: inc, c_args: '-DFT2_BUILD_LIBRARY')
 vendor_libs += static_library('glfw', glfw_files, include_directories: inc, c_args: glfw_defines, dependencies: platform_deps)
 vendor_libs += static_library('imgui', imgui_sources, include_directories: inc, cpp_args: '-DIMGUI_ENABLE_FREETYPE')
-vendor_libs += static_library('lua', lua_sources, include_directories: inc, c_args: windows ? [] : ['-DLUA_USE_LINUX'])
+vendor_libs += static_library('luau', luau_sources, include_directories: inc)
 vendor_libs += static_library('soloud', soloud_sources, include_directories: inc, c_args: ['-DWITH_MINIAUDIO', '-DWITH_NULL'], cpp_args: ['-DWITH_MINIAUDIO', '-DWITH_NULL'])
 vendor_libs += static_library('tinyxml2', tinyxml2_sources, include_directories: inc)
 vendor_libs += static_library('tracy', tracy_sources, include_directories: inc)
@@ -78,10 +104,13 @@ sdk_libs = []
 foreach name : ['OvAudio', 'OvCore', 'OvDebug', 'OvMaths', 'OvPhysics', 'OvRendering', 'OvTools', 'OvUI', 'OvWindowing']
   sources = get_variable(name + '_sources')
   sdk_inc = [inc]
+  extra_cpp_args = []
   if name == 'OvPhysics'
     sdk_inc += include_directories('Dependencies/bullet3')
+    sdk_inc += physx_include
+    extra_cpp_args += ['-DOVPHYSICS_BULLET', '-DOVPHYSICS_PHYSX']
   endif
-  sdk_libs += static_library(name, sources, include_directories: sdk_inc)
+  sdk_libs += static_library(name, sources, include_directories: sdk_inc, cpp_args: extra_cpp_args)
 endforeach
 editor_sources = OvEditor_sources
 game_sources = OvGame_sources

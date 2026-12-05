@@ -6,33 +6,20 @@
 
 #include <cstdint>
 
-#include <bullet/btBulletCollisionCommon.h>
-#include <bullet/btBulletDynamicsCommon.h>
-
 #include <OvDebug/Logger.h>
 #include <OvPhysics/Entities/PhysicalObject.h>
-#include <OvPhysics/Tools/Conversion.h>
+#include <OvPhysics/Core/PhysicsEngine.h>
 
-using namespace OvPhysics::Tools;
-using namespace OvPhysics::Settings;
-
-OvTools::Eventing::Event<OvPhysics::Entities::PhysicalObject&>	OvPhysics::Entities::PhysicalObject::CreatedEvent;
-OvTools::Eventing::Event<OvPhysics::Entities::PhysicalObject&>	OvPhysics::Entities::PhysicalObject::DestroyedEvent;
-OvTools::Eventing::Event<btRigidBody&>							OvPhysics::Entities::PhysicalObject::ConsiderEvent;
-OvTools::Eventing::Event<btRigidBody&>							OvPhysics::Entities::PhysicalObject::UnconsiderEvent;
-
-namespace
+namespace OvPhysics::Entities
 {
-	void AddFlag(btCollisionObject& p_object, btCollisionObject::CollisionFlags p_flag)
-	{
-		p_object.setCollisionFlags(p_object.getCollisionFlags() | p_flag);
-	}
-
-	void RemoveFlag(btCollisionObject& p_object, btCollisionObject::CollisionFlags p_flag)
-	{
-		p_object.setCollisionFlags(p_object.getCollisionFlags() & ~p_flag);
-	}
+	OvTools::Eventing::Event<PhysicalObject&> PhysicalObject::CreatedEvent;
+	OvTools::Eventing::Event<PhysicalObject&> PhysicalObject::DestroyedEvent;
+	OvTools::Eventing::Event<Backend::IPhysicsBody&> PhysicalObject::ConsiderEvent;
+	OvTools::Eventing::Event<Backend::IPhysicsBody&> PhysicalObject::UnconsiderEvent;
 }
+
+using namespace OvPhysics::Settings;
+using namespace OvPhysics::Backend;
 
 OvPhysics::Entities::PhysicalObject::PhysicalObject() :
 	m_transform(new OvMaths::FTransform()),
@@ -40,7 +27,7 @@ OvPhysics::Entities::PhysicalObject::PhysicalObject() :
 {
 	CollisionStartEvent += [this](OvPhysics::Entities::PhysicalObject& otherPhysicalObject)
 	{
-		UpdateBtTransform();
+		UpdateBackendTransform();
 	};
 }
 
@@ -63,22 +50,32 @@ OvPhysics::Entities::PhysicalObject::~PhysicalObject()
 void OvPhysics::Entities::PhysicalObject::Init()
 {
 	PhysicalObject::CreatedEvent.Invoke(*this);
-	CreateBody({});
+
+	// Apply Inertia
+	if (!m_kinematic && m_mass > 0.0f)
+	{
+		ApplyInertia();
+	}
+
+	CreateBody({}, m_mass, m_kinematic);
 }
 
 void OvPhysics::Entities::PhysicalObject::AddForce(const OvMaths::FVector3& p_force)
 {
-	m_body->applyCentralForce(Conversion::ToBtVector3(p_force));
+	if (m_body)
+		m_body->ApplyForce(p_force);
 }
 
 void OvPhysics::Entities::PhysicalObject::AddImpulse(const OvMaths::FVector3& p_impulse)
 {
-	m_body->applyCentralImpulse(Conversion::ToBtVector3(p_impulse));
+	if (m_body)
+		m_body->ApplyImpulse(p_impulse);
 }
 
 void OvPhysics::Entities::PhysicalObject::ClearForces()
 {
-	m_body->clearForces();
+	if (m_body)
+		m_body->ClearForces();
 }
 
 float OvPhysics::Entities::PhysicalObject::GetMass() const
@@ -93,32 +90,32 @@ const OvPhysics::Entities::PhysicalObject::ECollisionDetectionMode& OvPhysics::E
 
 float OvPhysics::Entities::PhysicalObject::GetBounciness() const
 {
-	return m_body->getRestitution();
+	return m_body ? m_body->GetBounciness() : 0.0f;
 }
 
 float OvPhysics::Entities::PhysicalObject::GetFriction() const
 {
-	return m_body->getFriction();
+	return m_body ? m_body->GetFriction() : 0.5f;
 }
 
 OvMaths::FVector3 OvPhysics::Entities::PhysicalObject::GetLinearVelocity() const
 {
-	return Conversion::ToOvVector3(m_body->getLinearVelocity());
+	return m_body ? m_body->GetLinearVelocity() : OvMaths::FVector3::Zero;
 }
 
 OvMaths::FVector3 OvPhysics::Entities::PhysicalObject::GetAngularVelocity() const
 {
-	return Conversion::ToOvVector3(m_body->getAngularVelocity());
+	return m_body ? m_body->GetAngularVelocity() : OvMaths::FVector3::Zero;
 }
 
 OvMaths::FVector3 OvPhysics::Entities::PhysicalObject::GetLinearFactor() const
 {
-	return Conversion::ToOvVector3(m_body->getLinearFactor());
+	return m_body ? m_body->GetLinearFactor() : OvMaths::FVector3::One;
 }
 
 OvMaths::FVector3 OvPhysics::Entities::PhysicalObject::GetAngularFactor() const
 {
-	return Conversion::ToOvVector3(m_body->getAngularFactor());
+	return m_body ? m_body->GetAngularFactor() : OvMaths::FVector3::One;
 }
 
 bool OvPhysics::Entities::PhysicalObject::IsTrigger() const
@@ -133,7 +130,9 @@ bool OvPhysics::Entities::PhysicalObject::IsKinematic() const
 
 OvPhysics::Entities::PhysicalObject::EActivationState OvPhysics::Entities::PhysicalObject::GetActivationState() const
 {
-	return static_cast<EActivationState>(m_body->getActivationState());
+	if (!m_body)
+		return EActivationState::ALWAYS_ACTIVE;
+	return static_cast<EActivationState>(m_body->GetActivationState());
 }
 
 OvMaths::FTransform& OvPhysics::Entities::PhysicalObject::GetTransform()
@@ -151,57 +150,60 @@ void OvPhysics::Entities::PhysicalObject::SetCollisionDetectionMode(ECollisionDe
 {
 	m_collisionMode = p_mode;
 
-	switch (m_collisionMode)
+	if (m_body)
 	{
-	case ECollisionDetectionMode::DISCRETE:
-		m_body->setCcdMotionThreshold(std::numeric_limits<float>::max());
-		m_body->setCcdSweptSphereRadius(0.0f);
-		break;
-	case ECollisionDetectionMode::CONTINUOUS:
-		m_body->setCcdMotionThreshold(static_cast<btScalar>(1e-7));
-		m_body->setCcdSweptSphereRadius(0.5f);
-		break;
+		if (m_collisionMode == ECollisionDetectionMode::DISCRETE)
+		{
+			m_body->SetCollisionDetectionMode(false);
+		}
+		else
+		{
+			m_body->SetCollisionDetectionMode(true);
+		}
 	}
 }
 
 void OvPhysics::Entities::PhysicalObject::SetBounciness(float p_bounciness)
 {
-	m_body->setRestitution(p_bounciness);
+	if (m_body)
+		m_body->SetBounciness(p_bounciness);
 }
 
 void OvPhysics::Entities::PhysicalObject::SetFriction(float p_friction)
 {
-	m_body->setFriction(p_friction);
+	if (m_body)
+		m_body->SetFriction(p_friction);
 }
 
-void OvPhysics::Entities::PhysicalObject::SetLinearVelocity(const OvMaths::FVector3 & p_linearVelocity)
+void OvPhysics::Entities::PhysicalObject::SetLinearVelocity(const OvMaths::FVector3& p_linearVelocity)
 {
-	m_body->setLinearVelocity(Conversion::ToBtVector3(p_linearVelocity));
+	if (m_body)
+		m_body->SetLinearVelocity(p_linearVelocity);
 }
 
-void OvPhysics::Entities::PhysicalObject::SetAngularVelocity(const OvMaths::FVector3 & p_angularVelocity)
+void OvPhysics::Entities::PhysicalObject::SetAngularVelocity(const OvMaths::FVector3& p_angularVelocity)
 {
-	m_body->setAngularVelocity(Conversion::ToBtVector3(p_angularVelocity));
+	if (m_body)
+		m_body->SetAngularVelocity(p_angularVelocity);
 }
 
-void OvPhysics::Entities::PhysicalObject::SetLinearFactor(const OvMaths::FVector3 & p_linearFactor)
+void OvPhysics::Entities::PhysicalObject::SetLinearFactor(const OvMaths::FVector3& p_linearFactor)
 {
-	m_body->setLinearFactor(Conversion::ToBtVector3(p_linearFactor));
+	if (m_body)
+		m_body->SetLinearFactor(p_linearFactor);
 }
 
-void OvPhysics::Entities::PhysicalObject::SetAngularFactor(const OvMaths::FVector3 & p_angularFactor)
+void OvPhysics::Entities::PhysicalObject::SetAngularFactor(const OvMaths::FVector3& p_angularFactor)
 {
-	m_body->setAngularFactor(Conversion::ToBtVector3(p_angularFactor));
+	if (m_body)
+		m_body->SetAngularFactor(p_angularFactor);
 }
 
 void OvPhysics::Entities::PhysicalObject::SetTrigger(bool p_trigger)
 {
-	if (p_trigger)
-		AddFlag(*m_body, btCollisionObject::CF_NO_CONTACT_RESPONSE);
-	else
-		RemoveFlag(*m_body, btCollisionObject::CF_NO_CONTACT_RESPONSE);
-
 	m_trigger = p_trigger;
+	if (m_body)
+		m_body->SetTrigger(p_trigger);
 }
 
 void OvPhysics::Entities::PhysicalObject::SetKinematic(bool p_kinematic)
@@ -220,7 +222,8 @@ void OvPhysics::Entities::PhysicalObject::SetKinematic(bool p_kinematic)
 
 void OvPhysics::Entities::PhysicalObject::SetActivationState(EActivationState p_activationState)
 {
-	m_body->setActivationState(static_cast<int>(p_activationState));
+	if (m_body)
+		m_body->SetActivationState(static_cast<int>(p_activationState));
 }
 
 void OvPhysics::Entities::PhysicalObject::SetEnabled(bool p_enabled)
@@ -228,9 +231,9 @@ void OvPhysics::Entities::PhysicalObject::SetEnabled(bool p_enabled)
 	m_enabled = p_enabled;
 
 	if (!m_enabled)
-		Unconsider();
+		this->Unconsider();
 	else
-		Consider();
+		this->Consider();
 }
 
 bool OvPhysics::Entities::PhysicalObject::IsEnabled() const
@@ -238,38 +241,47 @@ bool OvPhysics::Entities::PhysicalObject::IsEnabled() const
 	return m_enabled;
 }
 
-void OvPhysics::Entities::PhysicalObject::UpdateBtTransform()
+void OvPhysics::Entities::PhysicalObject::UpdateBackendTransform()
 {
-	m_body->setWorldTransform(Conversion::ToBtTransform(*m_transform));
+	if (!m_body) return;
+	m_body->SetTransform(m_transform->GetWorldPosition(), m_transform->GetWorldRotation());
 
 	if (OvMaths::FVector3::Distance(m_transform->GetWorldScale(), m_previousScale) >= 0.01f)
 	{
 		m_previousScale = m_transform->GetWorldScale();
-		SetLocalScaling({ abs(m_previousScale.x), abs(m_previousScale.y), abs(m_previousScale.z) });
+		SetLocalScaling({ std::abs(m_previousScale.x), std::abs(m_previousScale.y), std::abs(m_previousScale.z) });
 		RecreateBody();
 	}
 }
 
-void OvPhysics::Entities::PhysicalObject::UpdateFTransform()
+void OvPhysics::Entities::PhysicalObject::UpdateFromBackendTransform()
 {
-	if (!m_kinematic)
-	{
-		const btTransform& result = m_body->getWorldTransform();
-		m_transform->SetLocalPosition(Conversion::ToOvVector3(result.getOrigin()));
-		m_transform->SetLocalRotation(Conversion::ToOvQuaternion(result.getRotation()));
-	}
+	if (!m_body || m_kinematic) return;
+	
+	OvMaths::FVector3 position;
+	OvMaths::FQuaternion rotation;
+	m_body->GetTransform(position, rotation);
+	m_transform->SetLocalPosition(position);
+	m_transform->SetLocalRotation(rotation);
 }
 
 void OvPhysics::Entities::PhysicalObject::RecreateBody()
 {
-	CreateBody(DestroyBody());
+	// Save scale before destruction
+	OvMaths::FVector3 savedScale = m_shapeDesc.scaling;
+	
+	CreateBody(DestroyBody(), m_mass, m_kinematic);
+	
+	// Restore scale in new shape
+	m_shapeDesc.scaling = savedScale;
 }
 
 void OvPhysics::Entities::PhysicalObject::ApplyInertia()
 {
-	m_body->setMassProps(
-		m_kinematic ? 0.0f : std::max(0.0000001f, m_mass),
-		m_kinematic ? btVector3(0.0f, 0.0f, 0.0f) : Tools::Conversion::ToBtVector3(CalculateInertia()));
+	if (m_body)
+	{
+		m_body->SetMass(m_kinematic ? 0.0f : std::max(0.0000001f, m_mass));
+	}
 }
 
 void OvPhysics::Entities::PhysicalObject::Consider()
@@ -290,41 +302,26 @@ void OvPhysics::Entities::PhysicalObject::Unconsider()
 	}
 }
 
-void OvPhysics::Entities::PhysicalObject::CreateBody(const Settings::BodySettings & p_bodySettings)
+void OvPhysics::Entities::PhysicalObject::CreateBody(const Settings::BodySettings& /*p_bodySettings*/, float p_mass, bool p_kinematic)
 {
-	m_motion = std::make_unique<btDefaultMotionState>(Conversion::ToBtTransform(*m_transform));
+	using namespace Backend;
 
-	m_body = std::make_unique<btRigidBody>(btRigidBody::btRigidBodyConstructionInfo{ 0.0f, m_motion.get(), m_shape.get(), btVector3(0.0f, 0.0f, 0.0f) });
+	auto* world = ActiveWorld();
+	m_body = world->CreateBody(m_shapeDesc, m_transform->GetWorldPosition(), m_transform->GetWorldRotation(), {}, p_mass, p_kinematic);
+	m_body->SetUserPointer(this);
 
-	ApplyInertia();
-
-	m_body->setRestitution(p_bodySettings.restitution);
-	m_body->setFriction(p_bodySettings.friction);
-	m_body->setLinearVelocity(Conversion::ToBtVector3(p_bodySettings.linearVelocity));
-	m_body->setAngularVelocity(Conversion::ToBtVector3(p_bodySettings.angularVelocity));
-	m_body->setLinearFactor(Conversion::ToBtVector3(p_bodySettings.linearFactor));
-	m_body->setAngularFactor(Conversion::ToBtVector3(p_bodySettings.angularFactor));
-	m_body->setUserPointer(this);
-
-	AddFlag(*m_body, btCollisionObject::CF_CUSTOM_MATERIAL_CALLBACK);
-
-	if (p_bodySettings.isTrigger)
-		AddFlag(*m_body, btCollisionObject::CF_NO_CONTACT_RESPONSE);
-
-	SetActivationState(EActivationState::ALWAYS_ACTIVE); // TODO: Avoid using always active
-
-	if (m_enabled)
-		Consider();
+	// Set trigger flag through the body's trigger setting
+	m_body->SetTrigger(m_trigger);
 }
 
 OvPhysics::Settings::BodySettings OvPhysics::Entities::PhysicalObject::DestroyBody()
 {
 	BodySettings result
 	{
-		Conversion::ToOvVector3(m_body->getLinearVelocity()),
-		Conversion::ToOvVector3(m_body->getAngularVelocity()),
-		Conversion::ToOvVector3(m_body->getLinearFactor()),
-		Conversion::ToOvVector3(m_body->getAngularFactor()),
+		GetLinearVelocity(),
+		GetAngularVelocity(),
+		GetLinearFactor(),
+		GetAngularFactor(),
 		GetBounciness(),
 		GetFriction(),
 		IsTrigger(),
@@ -334,22 +331,59 @@ OvPhysics::Settings::BodySettings OvPhysics::Entities::PhysicalObject::DestroyBo
 	Unconsider();
 
 	m_body.reset();
-	m_motion.reset();
 
 	return result;
 }
 
 OvMaths::FVector3 OvPhysics::Entities::PhysicalObject::CalculateInertia() const
 {
-	btVector3 result = { 0.f, 0.f, 0.f };
+	// Simple inertia approximation based on shape type and mass
+	OvMaths::FVector3 result = OvMaths::FVector3::Zero;
 
-	if (m_mass != 0.0f)
-		m_shape->calculateLocalInertia(m_mass, result);
+	if (m_mass <= 0.0f)
+		return result;
 
-	return Conversion::ToOvVector3(result);
-}
+	switch (m_shapeDesc.type)
+	{
+	case ShapeDesc::EType::BOX:
+	{
+		// Box inertia: (1/12) * m * (3*w^2 + h^2 + 3*d^2) for half extents w,h,d
+		const float wx = m_shapeDesc.halfExtents.x * std::abs(m_shapeDesc.scaling.x);
+		const float hy = m_shapeDesc.halfExtents.y * std::abs(m_shapeDesc.scaling.y);
+		const float dz = m_shapeDesc.halfExtents.z * std::abs(m_shapeDesc.scaling.z);
+		result = OvMaths::FVector3(
+			m_mass * (1.0f / 3.0f) * (hy * hy + dz * dz),
+			m_mass * (1.0f / 3.0f) * (wx * wx + dz * dz),
+			m_mass * (1.0f / 3.0f) * (wx * wx + hy * hy)
+		);
+		break;
+	}
+	case ShapeDesc::EType::SPHERE:
+	{
+		// Sphere: I = (2/5) * m * r^2
+		const float maxScale = std::max(m_shapeDesc.scaling.x, std::max(m_shapeDesc.scaling.y, m_shapeDesc.scaling.z));
+		const float r = m_shapeDesc.radius * maxScale;
+		const float i = 0.4f * m_mass * r * r;
+		result = OvMaths::FVector3(i, i, i);
+		break;
+	}
+	case ShapeDesc::EType::CAPSULE:
+	{
+		// Capsule cylinder+sphere approximation
+		const float maxScale = std::max(m_shapeDesc.scaling.x, m_shapeDesc.scaling.z);
+		const float r = m_shapeDesc.radius * maxScale;
+		const float h = m_shapeDesc.height * std::abs(m_shapeDesc.scaling.y) * 0.5f;
+		// Cylinder: I_cyl = (1/12)*m*(3*r^2 + h^2) for axis perpendicular
+		// Sphere caps contribution: (2/5)*m*r^2
+		const float iCylinder = (1.0f / 12.0f) * m_mass * (3.0f * r * r + h * h);
+		const float iSphere = 0.4f * m_mass * r * r;
+		const float i = iCylinder + iSphere;
+		result = OvMaths::FVector3(i, i, i);
+		break;
+	}
+	default:
+		break;
+	}
 
-btRigidBody& OvPhysics::Entities::PhysicalObject::GetBody()
-{
-	return *m_body;
+	return result;
 }

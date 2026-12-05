@@ -4,10 +4,8 @@
 * @licence: MIT
 */
 
-#include <sol/sol.hpp>
-
-#include <OvDebug/Logger.h>
-#include <OvDebug/Assertion.h>
+#include <OvCore/Scripting/Lua/LuaScript.h>
+#include <OvCore/Scripting/Lua/LuauBinding.h>
 
 #include <OvCore/ECS/Actor.h>
 #include <OvCore/Global/ServiceLocator.h>
@@ -17,28 +15,39 @@
 #include <OvCore/ResourceManagement/SoundManager.h>
 #include <OvCore/ResourceManagement/TextureManager.h>
 #include <OvCore/SceneSystem/SceneManager.h>
-#include <OvCore/Scripting/Lua/LuaScript.h>
 
 template<>
 OvCore::Scripting::LuaScriptBase::TScript() = default;
 
 template<>
-OvCore::Scripting::LuaScriptBase::~TScript() = default;
+OvCore::Scripting::LuaScriptBase::~TScript()
+{
+	if (m_context.state && m_context.tableRef != LUA_NOREF)
+		lua_unref(m_context.state, m_context.tableRef);
+}
 
 template<>
 bool OvCore::Scripting::LuaScriptBase::IsValid() const
 {
-	return m_context.table && m_context.table->valid();
+	return m_context.state && m_context.tableRef != LUA_NOREF;
 }
 
-OvCore::Scripting::LuaScript::LuaScript(sol::table table)
+OvCore::Scripting::LuaScript::LuaScript(lua_State* p_state, int p_tableRef)
 {
-	m_context.table = std::make_unique<sol::table>(table);
+	m_context.state = p_state;
+	m_context.tableRef = p_tableRef;
 }
 
 void OvCore::Scripting::LuaScript::SetOwner(OvCore::ECS::Actor& p_owner)
 {
-	(*m_context.table)["owner"] = &p_owner;
+	if (!IsValid())
+		return;
+
+	lua_State* L = m_context.state;
+	lua_getref(L, m_context.tableRef);
+	Luau::PushRef(L, &p_owner);
+	lua_setfield(L, -2, "owner");
+	lua_pop(L, 1);
 }
 
 template<>
@@ -46,98 +55,143 @@ std::map<std::string, OvCore::Scripting::ScriptPropertyValue> OvCore::Scripting:
 {
 	std::map<std::string, ScriptPropertyValue> properties;
 
-	if (!IsValid()) return properties;
+	if (!IsValid())
+		return properties;
 
-	m_context.table->for_each([&](const sol::object& key, const sol::object& value) {
-		if (!key.is<std::string>()) return;
-		const std::string keyStr = key.as<std::string>();
-		if (keyStr.starts_with('_')) return;
+	lua_State* L = m_context.state;
+	lua_getref(L, m_context.tableRef);
 
-		switch (value.get_type())
+	lua_pushnil(L);
+	while (lua_next(L, -2))
+	{
+		if (lua_type(L, -2) == LUA_TSTRING)
 		{
-			case sol::type::boolean:  properties[keyStr] = value.as<bool>();        break;
-			case sol::type::number:   properties[keyStr] = value.as<double>();      break;
-			case sol::type::string:   properties[keyStr] = value.as<std::string>(); break;
-			case sol::type::userdata:
-				if (value.is<AssetRef>()) properties[keyStr] = value.as<AssetRef>();
-				else if (value.is<ActorRef>()) properties[keyStr] = value.as<ActorRef>();
-				break;
-			default: break;
+			const std::string key = lua_tostring(L, -2);
+			if (!key.starts_with('_'))
+			{
+				switch (lua_type(L, -1))
+				{
+				case LUA_TBOOLEAN:
+					properties[key] = static_cast<bool>(lua_toboolean(L, -1));
+					break;
+				case LUA_TNUMBER:
+					properties[key] = static_cast<double>(lua_tonumber(L, -1));
+					break;
+				case LUA_TSTRING:
+					properties[key] = std::string(lua_tostring(L, -1));
+					break;
+				case LUA_TUSERDATA:
+					if (Luau::Is<AssetRef>(L, -1))
+						properties[key] = Luau::To<AssetRef>(L, -1);
+					else if (Luau::Is<ActorRef>(L, -1))
+						properties[key] = Luau::To<ActorRef>(L, -1);
+					break;
+				default:
+					break;
+				}
+			}
 		}
-	});
 
+		lua_pop(L, 1);
+	}
+
+	lua_pop(L, 1);
 	return properties;
 }
 
 template<>
 std::optional<OvCore::Scripting::ScriptPropertyValue> OvCore::Scripting::LuaScriptBase::GetProperty(const std::string& p_key) const
 {
-	if (!IsValid()) return std::nullopt;
+	if (!IsValid())
+		return std::nullopt;
 
-	const sol::object obj = (*m_context.table)[p_key];
+	lua_State* L = m_context.state;
+	lua_getref(L, m_context.tableRef);
+	lua_getfield(L, -1, p_key.c_str());
 
-	switch (obj.get_type())
+	std::optional<ScriptPropertyValue> result;
+
+	switch (lua_type(L, -1))
 	{
-		case sol::type::boolean:  return obj.as<bool>();
-		case sol::type::number:   return obj.as<double>();
-		case sol::type::string:   return obj.as<std::string>();
-		case sol::type::userdata:
-			if (obj.is<AssetRef>()) return obj.as<AssetRef>();
-			if (obj.is<ActorRef>()) return obj.as<ActorRef>();
-			return std::nullopt;
-		default:                  return std::nullopt;
+	case LUA_TBOOLEAN:
+		result = static_cast<bool>(lua_toboolean(L, -1));
+		break;
+	case LUA_TNUMBER:
+		result = static_cast<double>(lua_tonumber(L, -1));
+		break;
+	case LUA_TSTRING:
+		result = std::string(lua_tostring(L, -1));
+		break;
+	case LUA_TUSERDATA:
+		if (Luau::Is<AssetRef>(L, -1))
+			result = Luau::To<AssetRef>(L, -1);
+		else if (Luau::Is<ActorRef>(L, -1))
+			result = Luau::To<ActorRef>(L, -1);
+		break;
+	default:
+		break;
 	}
+
+	lua_pop(L, 2);
+	return result;
 }
 
 template<>
 void OvCore::Scripting::LuaScriptBase::SetProperty(const std::string& p_key, const OvCore::Scripting::ScriptPropertyValue& p_value)
 {
-	if (!IsValid()) return;
+	if (!IsValid())
+		return;
+
+	lua_State* L = m_context.state;
+	lua_getref(L, m_context.tableRef);
 
 	std::visit([&](auto&& v) {
 		using T = std::decay_t<decltype(v)>;
+
 		if constexpr (std::is_same_v<T, AssetRef>)
 		{
 			// Resolve loadable assets to resources. Prefabs stay as AssetRef for Scene::InstantiatePrefab.
 			using EFT = OvTools::Utils::PathParser::EFileType;
 			if (v.path.empty())
 			{
-				(*m_context.table)[p_key] = sol::nil;
+				lua_pushnil(L);
 			}
 			else
 			{
 				switch (v.fileType)
 				{
-				case EFT::MODEL:    (*m_context.table)[p_key] = OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::ModelManager>()[v.path];    break;
-				case EFT::TEXTURE:  (*m_context.table)[p_key] = OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::TextureManager>()[v.path];  break;
-				case EFT::SHADER:   (*m_context.table)[p_key] = OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::ShaderManager>()[v.path];   break;
-				case EFT::MATERIAL: (*m_context.table)[p_key] = OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::MaterialManager>()[v.path]; break;
-				case EFT::SOUND:    (*m_context.table)[p_key] = OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::SoundManager>()[v.path];    break;
-				case EFT::PREFAB:   (*m_context.table)[p_key] = v; break;
-				default:            (*m_context.table)[p_key] = sol::nil; break;
+				case EFT::MODEL:    Luau::PushValue(L, OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::ModelManager>()[v.path]);   break;
+				case EFT::TEXTURE:  Luau::PushValue(L, OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::TextureManager>()[v.path]); break;
+				case EFT::SHADER:   Luau::PushValue(L, OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::ShaderManager>()[v.path]);  break;
+				case EFT::MATERIAL: Luau::PushValue(L, OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::MaterialManager>()[v.path]); break;
+				case EFT::SOUND:    Luau::PushValue(L, OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::SoundManager>()[v.path]);  break;
+				case EFT::PREFAB:   Luau::PushValue(L, v); break;
+				default:            lua_pushnil(L); break;
 				}
 			}
 		}
 		else if constexpr (std::is_same_v<T, ActorRef>)
 		{
-			// Resolve the GUID to the actual actor so Lua code can use the actor directly.
 			if (v.guid == 0)
 			{
-				(*m_context.table)[p_key] = sol::nil;
+				lua_pushnil(L);
 			}
 			else
 			{
 				auto* scene = OvCore::Global::ServiceLocator::Get<OvCore::SceneSystem::SceneManager>().GetCurrentScene();
 				auto* actor = scene ? scene->FindActorByGUID(v.guid) : nullptr;
 				if (actor)
-					(*m_context.table)[p_key] = actor;
+					Luau::PushRef(L, actor);
 				else
-					(*m_context.table)[p_key] = sol::nil;
+					lua_pushnil(L);
 			}
 		}
 		else
 		{
-			(*m_context.table)[p_key] = v;
+			Luau::PushValue(L, v);
 		}
 	}, p_value);
+
+	lua_setfield(L, -2, p_key.c_str());
+	lua_pop(L, 1);
 }

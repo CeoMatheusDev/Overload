@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <memory>
+#include <lua.h>
 
 #include <OvCore/Scripting/Common/TScript.h>
 
@@ -15,42 +15,32 @@ namespace OvCore::ECS
 	class Actor;
 }
 
-namespace sol
-{
-	template <bool b>
-	class basic_reference;
-	using reference = basic_reference<false>;
-
-	template <bool, typename>
-	class basic_table_core;
-	template <bool b>
-	using table_core = basic_table_core<b, reference>;
-	using table = table_core<false>;
-}
-
 namespace OvCore::Scripting
 {
 	/**
-	* Lua script context
+	* Luau script context. The script table is pinned in the Lua registry so it
+	* stays alive for as long as the behaviour exists.
 	*/
 	struct LuaScriptContext
 	{
-		std::unique_ptr<sol::table> table;
+		lua_State* state = nullptr;
+		int tableRef = LUA_NOREF;
 	};
 
 	using LuaScriptBase = TScript<EScriptingLanguage::LUA, LuaScriptContext>;
 
 	/**
-	* Lua script implementation
+	* Luau script implementation
 	*/
 	class LuaScript : public LuaScriptBase
 	{
 	public:
 		/**
-		* Constructor of the Lua script
-		* @param p_table
+		* Constructor of the Luau script
+		* @param p_state
+		* @param p_tableRef Registry reference to the script table
 		*/
-		LuaScript(sol::table p_table);
+		LuaScript(lua_State* p_state, int p_tableRef);
 
 		/**
 		* Sets the owner of the script

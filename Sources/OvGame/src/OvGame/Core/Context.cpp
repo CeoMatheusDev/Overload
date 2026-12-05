@@ -124,11 +124,11 @@ OvGame::Core::Context::Context() :
 	/* Graphics context creation */
 	driver = std::make_unique<OvRendering::Context::Driver>(OvRendering::Settings::DriverSettings{
 #ifdef _DEBUG
-		true,
+		.debugMode = true,
 #else
-		false,
+		.debugMode = false,
 #endif
-		basePSO
+		.defaultPipelineState = basePSO
 	});
 
 	uiManager = std::make_unique<OvUI::Core::UIManager>(

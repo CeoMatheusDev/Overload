@@ -4,10 +4,7 @@
 * @licence: MIT
 */
 
-#include <bullet/btBulletCollisionCommon.h>
-
 #include <OvPhysics/Entities/PhysicalBox.h>
-#include <OvPhysics/Tools/Conversion.h>
 
 OvPhysics::Entities::PhysicalBox::PhysicalBox(const OvMaths::FVector3& p_size) : PhysicalObject()
 {
@@ -15,7 +12,7 @@ OvPhysics::Entities::PhysicalBox::PhysicalBox(const OvMaths::FVector3& p_size) :
 	Init();
 }
 
-OvPhysics::Entities::PhysicalBox::PhysicalBox(OvMaths::FTransform & p_transform, const OvMaths::FVector3& p_size) : PhysicalObject(p_transform)
+OvPhysics::Entities::PhysicalBox::PhysicalBox(OvMaths::FTransform& p_transform, const OvMaths::FVector3& p_size) : PhysicalObject(p_transform)
 {
 	CreateCollisionShape(p_size);
 	Init();
@@ -34,7 +31,8 @@ OvMaths::FVector3 OvPhysics::Entities::PhysicalBox::GetSize() const
 
 void OvPhysics::Entities::PhysicalBox::CreateCollisionShape(const OvMaths::FVector3& p_size)
 {
-	m_shape = std::make_unique<btBoxShape>(OvPhysics::Tools::Conversion::ToBtVector3(p_size));
+	m_shapeDesc.type = Backend::ShapeDesc::EType::BOX;
+	m_shapeDesc.halfExtents = p_size;
 	m_size = p_size;
 }
 
@@ -44,7 +42,7 @@ void OvPhysics::Entities::PhysicalBox::RecreateCollisionShape(const OvMaths::FVe
 	RecreateBody();
 }
 
-void OvPhysics::Entities::PhysicalBox::SetLocalScaling(const OvMaths::FVector3 & p_scaling)
+void OvPhysics::Entities::PhysicalBox::SetLocalScaling(const OvMaths::FVector3& p_scaling)
 {
-	m_shape->setLocalScaling(OvPhysics::Tools::Conversion::ToBtVector3(p_scaling));
+	m_shapeDesc.scaling = { std::abs(p_scaling.x), std::abs(p_scaling.y), std::abs(p_scaling.z) };
 }

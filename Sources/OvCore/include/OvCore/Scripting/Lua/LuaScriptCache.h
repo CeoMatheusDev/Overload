@@ -6,26 +6,33 @@
 
 #pragma once
 
-#include <filesystem>
 #include <string>
 #include <unordered_map>
-#include <sol/sol.hpp>
+
+#include <lua.h>
 
 namespace OvCore::Scripting
 {
-	// Cache compiled chunks, not returned tables: executing the chunk for every
-	// behaviour keeps its Lua state independent. Destroy before the Lua state.
+	/**
+	* Caches compiled Luau bytecode, not returned tables: executing the chunk for
+	* every behaviour keeps each script instance independent.
+	*/
 	class LuaScriptCache
 	{
 	public:
-		sol::table Load(sol::state& p_state, const std::string& p_path, std::string& p_error);
+		/**
+		* Loads, compiles and executes a script, returning a registry reference to
+		* the table it returns. Returns LUA_NOREF on failure.
+		*/
+		int Load(lua_State* p_state, const std::string& p_path, std::string& p_error);
 
 	private:
 		struct Entry
 		{
 			std::string contents;
-			sol::protected_function chunk;
+			std::string bytecode;
 		};
+
 		std::unordered_map<std::string, Entry> m_entries;
 	};
 }

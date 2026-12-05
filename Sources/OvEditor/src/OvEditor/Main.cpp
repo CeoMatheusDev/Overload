@@ -27,6 +27,8 @@
 #include "Windows.h"
 #else
 #include <cstdlib>
+#include <unistd.h>
+#include <limits.h>
 #endif
 
 FORCE_DEDICATED_GPU
@@ -44,12 +46,26 @@ namespace
 		if (!IsDebuggerPresent())
 #endif
 		{
+#ifndef _WIN32
+            char result[PATH_MAX];
+            ssize_t count = readlink("/proc/self/exe", result, PATH_MAX);
+            if (count > 0) {
+                result[count] = '\0';
+                std::filesystem::path exePath(result);
+                std::filesystem::path parentPath = exePath.parent_path();
+                if (std::filesystem::exists(parentPath)) {
+                    std::filesystem::current_path(parentPath);
+                }
+            }
+#else
 			std::filesystem::current_path(OvTools::Utils::PathParser::GetContainingFolder(p_executablePath));
+#endif
 		}
 	}
 
 	bool TryRun(const std::filesystem::path& projectPath)
 	{
+		OVLOG_INFO("TryRun: Starting application with project: " + projectPath.string());
 		const auto errorEvent = [](OvWindowing::Context::EDeviceError, std::string errMsg) {
 			errMsg = "Overload requires OpenGL 4.5 or newer.\r\n" + errMsg;
 #ifdef _WIN32
@@ -66,31 +82,36 @@ namespace
 		const auto listenerId = OvWindowing::Context::Device::ErrorEvent += errorEvent;
 		try
 		{
+			OVLOG_INFO("TryRun: Creating Application...");
 			app = std::make_unique<OvEditor::Core::Application>(projectPath);
+			OVLOG_INFO("TryRun: Application created, entering Run()...");
+			app->Run();
+			OVLOG_INFO("TryRun: Application Run() completed");
 		}
 		catch (const std::exception& error)
 		{
-			OVLOG_ERROR(error.what());
+			OVLOG_ERROR("TryRun: Exception caught: " + std::string(error.what()));
 		}
 		catch (...)
 		{
-			OVLOG_ERROR("Failed to initialize the editor");
+			OVLOG_ERROR("TryRun: Unknown exception caught");
 		}
 		OvWindowing::Context::Device::ErrorEvent -= listenerId;
 
 		if (app)
 		{
-			app->Run();
+			OVLOG_INFO("TryRun: Application ran successfully");
 			return true;
 		}
 
+		OVLOG_ERROR("TryRun: Application pointer is null");
 		return false;
 	}
 }
 
 int main(int argc, char** argv)
 {
-	// UpdateWorkingDirectory(argv[0]);
+	UpdateWorkingDirectory(argv[0]);
 
 	OvEditor::Settings::EditorSettings::Load();
 	OvRendering::Utils::ResourceTracking::TrackResources();

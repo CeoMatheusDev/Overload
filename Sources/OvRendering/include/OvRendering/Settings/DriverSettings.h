@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "OvRendering/Data/PipelineState.h"
+#include "OvRendering/Settings/ERenderingBackend.h"
 
 namespace OvRendering::Settings
 {
@@ -17,6 +18,7 @@ namespace OvRendering::Settings
 	*/
 	struct DriverSettings
 	{
+		ERenderingBackend backend = ERenderingBackend::AUTO;
 		bool debugMode = false;
 		std::optional<OvRendering::Data::PipelineState> defaultPipelineState = std::nullopt;
 	};

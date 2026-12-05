@@ -119,7 +119,7 @@ namespace OvMaths
 		* Return true if the two vectors are equals
 		* @param p_other
 		*/
-		bool operator==(const FVector3& p_other);
+		bool operator==(const FVector3& p_other) const;
 
 		/**
 		* Return true if the two vectors are different

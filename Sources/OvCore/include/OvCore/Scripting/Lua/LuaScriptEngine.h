@@ -10,6 +10,8 @@
 #include <memory>
 #include <vector>
 
+#include <lua.h>
+
 #include <OvCore/Scripting/Common/TScriptEngine.h>
 
 namespace OvCore::ECS::Components
@@ -17,21 +19,16 @@ namespace OvCore::ECS::Components
 	class Behaviour;
 }
 
-namespace sol
-{
-	class state;
-}
-
 namespace OvCore::Scripting
 {
 	/**
-	* Lua script engine context
+	* Luau script engine context
 	*/
 	class LuaScriptCache;
 
 	struct LuaScriptEngineContext
 	{
-		std::unique_ptr<sol::state> luaState;
+		lua_State* luaState = nullptr;
 		std::shared_ptr<LuaScriptCache> scriptCache;
 		std::filesystem::path projectAssetsPath;
 		std::filesystem::path engineAssetsPath;
@@ -42,13 +39,13 @@ namespace OvCore::Scripting
 	using LuaScriptEngineBase = TScriptEngine<EScriptingLanguage::LUA, LuaScriptEngineContext>;
 
 	/**
-	* Lua script engine implementation
+	* Luau script engine implementation
 	*/
 	class LuaScriptEngine : public LuaScriptEngineBase
 	{
 	public:
 		/**
-		* Constructor of the lua script engine
+		* Constructor of the Luau script engine
 		* @param p_projectAssetsPath
 		* @param p_engineAssetsPath
 		*/
@@ -58,17 +55,17 @@ namespace OvCore::Scripting
 		);
 
 		/**
-		* Destructor of the Lua script engine
+		* Destructor of the Luau script engine
 		*/
 		virtual ~LuaScriptEngine();
 
 		/**
-		* Create the Lua state
+		* Creates the Luau state
 		*/
 		void CreateContext();
 
 		/**
-		* Destroy the lua state
+		* Destroys the Luau state
 		*/
 		void DestroyContext();
 	};

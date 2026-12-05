@@ -9,7 +9,7 @@ On Linux, from the repository root:
 - `Tests/Regression/run-event.sh` checks event dispatch, listener mutation, nesting, exceptions and copying. Events are single-threaded; callbacks run in registration order, and listeners added during dispatch are deferred until the next invocation (including nested invocations).
 - `Tests/Regression/run-utilities.sh` checks file-type round trips, size units, and POSIX shell argument quoting.
 - `Tests/Regression/run-file-dialog.sh` uses a fake `zenity` to verify that special characters reach the dialog literally and are not executed.
-- `Tests/Regression/run-lua.sh` compiles Lua 5.5.1, the actual math bindings and the script cache, then tests sol2 calls, callback dispatch (including dynamic methods), coroutines, GC and reload/error handling. Set `OVERLOAD_BENCHMARK=1` to compare callback dispatch against the previous implementation.
+- `Tests/Regression/run-lua.sh` compiles Luau, the actual math bindings, the binding layer and the script cache, then tests constructors, fields, operators, callback dispatch (including dynamic methods and nested calls), coroutines, GC and reload/error handling. It also checks that every shipped Lua API-definition script still parses.
 - `Tests/Regression/run-audio.sh` decodes generated WAV and a small generated FLAC tone and checks real SoLoud mixing and source state with the explicit offline backend; it requires a C++20 compiler with `<format>`.
 - `Tests/Regression/run-physics.sh` builds the bundled Bullet sources in a temporary directory and tests fixed stepping and physical object/engine lifetimes. It requires find, xargs, and a C++20 compiler. Set `JOBS` to adjust parallel compilation.
 

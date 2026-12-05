@@ -84,7 +84,7 @@ int main()
             local co = coroutine.create(function() return 42 end)
             local ok, result = coroutine.resume(co)
             assert(ok and result == 42)
-            assert(type(io.open) == 'function' and type(os.time) == 'function' and type(debug.traceback) == 'function')
+            assert(type(bit32.band) == 'function' and type(os.time) == 'function' and type(debug.traceback) == 'function')
             local b = { ticks = 0, collisions = 0 }
             function b:OnStart() self.owner:SetName(module.name) end
             function b:OnFixedUpdate(dt) self.ticks = self.ticks + 1 end

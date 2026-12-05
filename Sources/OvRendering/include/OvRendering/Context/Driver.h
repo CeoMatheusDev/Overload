@@ -7,8 +7,10 @@
 #pragma once
 
 #include <string>
-#include <array>
+#include <string_view>
 #include <memory>
+#include <array>
+#include <optional>
 
 #include <OvMaths/FVector4.h>
 #include <OvTools/Utils/OptRef.h>
@@ -17,8 +19,8 @@
 #include <OvRendering/Resources/IMesh.h>
 #include <OvRendering/Settings/DriverSettings.h>
 #include <OvRendering/Settings/ECullingOptions.h>
+#include <OvRendering/Backend/RenderingBackend.h>
 
-#include <baregl/Context.h>
 #include <baregl/types/ERenderingCapability.h>
 #include <baregl/types/EPrimitiveMode.h>
 #include <baregl/types/ERasterizationMode.h>
@@ -78,7 +80,7 @@ namespace OvRendering::Context
 			bool p_colorBuffer,
 			bool p_depthBuffer,
 			bool p_stencilBuffer,
-			const OvMaths::FVector4& p_color = OvMaths::FVector4::Zero 
+			const OvMaths::FVector4& p_color = OvMaths::FVector4::Zero
 		);
 
 		/**
@@ -120,17 +122,12 @@ namespace OvRendering::Context
 		*/
 		std::string_view GetShadingLanguageVersion() const;
 
-	private:
-		void SetPipelineState(Data::PipelineState p_state);
-		void ResetPipelineState();
+		/**
+		* Returns the active backend type
+		*/
+		Settings::ERenderingBackend GetBackendType() const;
 
 	private:
-		std::unique_ptr<baregl::Context> m_gfxContext;
-		std::string m_vendor;
-		std::string m_hardware;
-		std::string m_version;
-		std::string m_shadingLanguageVersion;
-		Data::PipelineState m_defaultPipelineState;
-		Data::PipelineState m_pipelineState;
+		std::unique_ptr<Backend::IRenderingBackend> m_backend;
 	};
 }

@@ -12,12 +12,9 @@
 #include <OvMaths/FTransform.h>
 #include <OvTools/Eventing/Event.h>
 #include <OvPhysics/Settings/BodySettings.h>
+#include <OvPhysics/Backend/PhysicsBackend.h>
 
 namespace OvPhysics::Core { class PhysicsEngine; }
-
-class btCollisionShape;
-class btRigidBody;
-class btMotionState;
 
 namespace OvPhysics::Entities
 {
@@ -57,7 +54,6 @@ namespace OvPhysics::Entities
 
 		/**
 		* PhysicalObject constructor (External transform management)
-		* @param p_shapeType
 		* @param p_transform
 		*/
 		PhysicalObject(OvMaths::FTransform& p_transform);
@@ -72,7 +68,7 @@ namespace OvPhysics::Entities
 		* @param p_force
 		*/
 		void AddForce(const OvMaths::FVector3& p_force);
-		
+
 		/**
 		* Add an impulse to the physical object
 		* @param p_impulse
@@ -164,7 +160,7 @@ namespace OvPhysics::Entities
 
 		/**
 		* Defines a new friction for the physical object
-		* @param p_mass
+		* @param p_friction
 		*/
 		void SetFriction(float p_friction);
 
@@ -236,56 +232,64 @@ namespace OvPhysics::Entities
 		void Init();
 		void RecreateBody();
 		void ApplyInertia();
-		virtual void SetLocalScaling(const OvMaths::FVector3& p_scaling) = 0;
 		void Consider();
 		void Unconsider();
+		virtual void SetLocalScaling(const OvMaths::FVector3& p_scaling) = 0;
+
+		Backend::ShapeDesc m_shapeDesc;
 
 	private:
 		/* Internal */
-		void CreateBody(const Settings::BodySettings& p_bodySettings);
+		void CreateBody(const Settings::BodySettings& /*p_bodySettings*/, float p_mass, bool p_kinematic);
 		Settings::BodySettings DestroyBody();
 		OvMaths::FVector3 CalculateInertia() const;
 
 		/* Needed by the physics engine */
-		btRigidBody&			GetBody();
-		void					UpdateBtTransform();
-		void					UpdateFTransform();
+		Backend::IPhysicsBody* GetBody();
+		void UpdateBackendTransform();
+		void UpdateFromBackendTransform();
 
 	public:
-		OvTools::Eventing::Event<PhysicalObject&>			CollisionStartEvent;
-		OvTools::Eventing::Event<PhysicalObject&>			CollisionStayEvent;
-		OvTools::Eventing::Event<PhysicalObject&>			CollisionStopEvent;
+		static OvTools::Eventing::Event<PhysicalObject&> CreatedEvent;
+		static OvTools::Eventing::Event<PhysicalObject&> DestroyedEvent;
 
-		OvTools::Eventing::Event<PhysicalObject&>			TriggerStartEvent;
-		OvTools::Eventing::Event<PhysicalObject&>			TriggerStayEvent;
-		OvTools::Eventing::Event<PhysicalObject&>			TriggerStopEvent;
+		static OvTools::Eventing::Event<Backend::IPhysicsBody&> ConsiderEvent;
+		static OvTools::Eventing::Event<Backend::IPhysicsBody&> UnconsiderEvent;
+
+		OvTools::Eventing::Event<PhysicalObject&> CollisionStartEvent;
+		OvTools::Eventing::Event<PhysicalObject&> CollisionStayEvent;
+		OvTools::Eventing::Event<PhysicalObject&> CollisionStopEvent;
+
+		OvTools::Eventing::Event<PhysicalObject&> TriggerStartEvent;
+		OvTools::Eventing::Event<PhysicalObject&> TriggerStayEvent;
+		OvTools::Eventing::Event<PhysicalObject&> TriggerStopEvent;
+
+		// Events for the PhysicsEngine (Actor-aware)
+		OvTools::Eventing::Event<PhysicalObject&> ActorCollisionStartEvent;
+		OvTools::Eventing::Event<PhysicalObject&> ActorCollisionStayEvent;
+		OvTools::Eventing::Event<PhysicalObject&> ActorCollisionStopEvent;
+		OvTools::Eventing::Event<PhysicalObject&> ActorTriggerStartEvent;
+		OvTools::Eventing::Event<PhysicalObject&> ActorTriggerStayEvent;
+		OvTools::Eventing::Event<PhysicalObject&> ActorTriggerStopEvent;
 
 	private:
 		/* Transform stuff */
-		OvMaths::FTransform* const		m_transform;
-		const bool						m_internalTransform;
+		OvMaths::FTransform* const m_transform;
+		const bool m_internalTransform;
 
 		/* Settings */
-		float					m_mass = 1.f;
-		bool					m_kinematic = false;
-		bool					m_trigger = false;
-		bool					m_enabled = true;
-		bool					m_considered = false;
+		float m_mass = 1.f;
+		bool m_kinematic = false;
+		bool m_trigger = false;
+		bool m_enabled = true;
+		bool m_considered = false;
 		ECollisionDetectionMode m_collisionMode = ECollisionDetectionMode::DISCRETE;
 
 		/* Other */
 		std::any m_userData;
 		OvMaths::FVector3 m_previousScale = { 0.0f, 0.0f, 0.0f };
-		static OvTools::Eventing::Event<PhysicalObject&>	CreatedEvent;
-		static OvTools::Eventing::Event<PhysicalObject&>	DestroyedEvent;
-		static OvTools::Eventing::Event<btRigidBody&>		ConsiderEvent;
-		static OvTools::Eventing::Event<btRigidBody&>		UnconsiderEvent;
 
-		/* Bullet relatives */
-		std::unique_ptr<btMotionState>		m_motion;
-		std::unique_ptr<btRigidBody>		m_body;
-
-	protected:
-		std::unique_ptr<btCollisionShape>	m_shape;
+		/* Physics body */
+		std::unique_ptr<Backend::IPhysicsBody> m_body;
 	};
 }

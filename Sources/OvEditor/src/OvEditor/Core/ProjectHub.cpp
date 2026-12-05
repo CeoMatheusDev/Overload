@@ -291,7 +291,9 @@ void OvEditor::Core::ProjectHub::SetupContext()
 	m_window->SetPosition(monWidth / 2 - winWidth / 2, monHeight / 2 - winHeight / 2);
 
 	/* Graphics context creation */
-	m_driver = std::make_unique<OvRendering::Context::Driver>(OvRendering::Settings::DriverSettings{ false });
+	m_driver = std::make_unique<OvRendering::Context::Driver>(OvRendering::Settings::DriverSettings{
+		.debugMode = false
+	});
 
 	// DPI awareness BETA option
 	const auto windowContentScale = m_window->GetContentScale();

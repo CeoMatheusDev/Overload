@@ -15,15 +15,6 @@
 #include <OvPhysics/Entities/RaycastHit.h>
 #include <OvPhysics/Settings/PhysicsSettings.h>
 
-class btDynamicsWorld;
-class btDispatcher;
-class btCollisionConfiguration;
-class btBroadphaseInterface;
-class btConstraintSolver;
-class btRigidBody;
-class btManifoldPoint;
-struct btCollisionObjectWrapper;
-
 namespace OvPhysics::Core
 {
 	/**
@@ -56,7 +47,8 @@ namespace OvPhysics::Core
 
 		/* Casts a ray against all Physical Object in the Scene and returns information on what was hit
 		 * @param p_origin
-		 * @param p_end
+		 * @param p_direction
+		 * @param p_distance
 		 */
 		std::optional<Entities::RaycastHit> Raycast(OvMaths::FVector3 p_origin, OvMaths::FVector3 p_direction, float p_distance);
 
@@ -75,31 +67,27 @@ namespace OvPhysics::Core
 		void PreUpdate();
 		void PostUpdate();
 
+		void HandleContactStart(Entities::PhysicalObject& a, Entities::PhysicalObject& b);
+		void HandleContactStop(Entities::PhysicalObject& a, Entities::PhysicalObject& b);
+
 		void ListenToPhysicalObjects();
-
-		void Consider(OvPhysics::Entities::PhysicalObject& p_toConsider);
-		void Unconsider(OvPhysics::Entities::PhysicalObject& p_toUnconsider);
-
-		void Consider(btRigidBody& p_toConsider);
-		void Unconsider(btRigidBody& p_toUnconsider);
-
-		void ResetCollisionEvents();
-		void CheckCollisionStopEvents();
-
-		static bool CollisionCallback(btManifoldPoint& cp, const btCollisionObjectWrapper* obj1, int id1, int index1, const btCollisionObjectWrapper* obj2, int id2, int index2);
 		void SetCollisionCallback();
+		void CheckCollisionStopEvents();
+		void Consider(Entities::PhysicalObject& p_obj);
+		void Unconsider(Entities::PhysicalObject& p_obj);
 
 	private:
-		/* Bullet world */
-		std::unique_ptr<btDynamicsWorld> m_world;
+		/* Backend world abstraction */
+		std::unique_ptr<Backend::IPhysicsWorld> m_world;
 		float m_accumulatedTime = 0.0f;
-		OvTools::Eventing::ListenerID m_createdListener, m_destroyedListener, m_considerListener, m_unconsiderListener;
-		std::unique_ptr<btDispatcher> m_dispatcher;
-		std::unique_ptr<btCollisionConfiguration> m_collisionConfig;
-		std::unique_ptr<btBroadphaseInterface> m_broadphase;
-		std::unique_ptr<btConstraintSolver> m_solver;
 
 		static std::map<std::pair<Entities::PhysicalObject*, Entities::PhysicalObject*>, bool> m_collisionEvents;
 		std::vector<std::reference_wrapper<Entities::PhysicalObject>> m_physicalObjects;
+
+		/* Event listeners */
+		OvTools::Eventing::ListenerID m_createdListener;
+		OvTools::Eventing::ListenerID m_destroyedListener;
+		OvTools::Eventing::ListenerID m_considerListener;
+		OvTools::Eventing::ListenerID m_unconsiderListener;
 	};
 }

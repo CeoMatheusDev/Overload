@@ -6,8 +6,6 @@
 
 #include <algorithm>
 
-#include <bullet/btBulletCollisionCommon.h>
-
 #include <OvPhysics/Entities/PhysicalSphere.h>
 
 OvPhysics::Entities::PhysicalSphere::PhysicalSphere(float p_radius) : PhysicalObject()
@@ -16,7 +14,7 @@ OvPhysics::Entities::PhysicalSphere::PhysicalSphere(float p_radius) : PhysicalOb
 	Init();
 }
 
-OvPhysics::Entities::PhysicalSphere::PhysicalSphere(OvMaths::FTransform & p_transform, float p_radius) : PhysicalObject(p_transform)
+OvPhysics::Entities::PhysicalSphere::PhysicalSphere(OvMaths::FTransform& p_transform, float p_radius) : PhysicalObject(p_transform)
 {
 	CreateCollisionShape(p_radius);
 	Init();
@@ -24,7 +22,7 @@ OvPhysics::Entities::PhysicalSphere::PhysicalSphere(OvMaths::FTransform & p_tran
 
 void OvPhysics::Entities::PhysicalSphere::SetRadius(float p_radius)
 {
-	if (p_radius != m_radius)
+	if (std::abs(p_radius - m_radius) > 0.001f)
 		RecreateCollisionShape(p_radius);
 }
 
@@ -33,10 +31,12 @@ float OvPhysics::Entities::PhysicalSphere::GetRadius() const
 	return m_radius;
 }
 
-
 void OvPhysics::Entities::PhysicalSphere::CreateCollisionShape(float p_radius)
 {
-	m_shape = std::make_unique<btSphereShape>(p_radius);
+	m_shapeDesc.type = Backend::ShapeDesc::EType::SPHERE;
+	m_shapeDesc.radius = p_radius;
+	// Uniform scaling
+	m_shapeDesc.scaling = { 1.0f, 1.0f, 1.0f };
 	m_radius = p_radius;
 }
 
@@ -46,8 +46,8 @@ void OvPhysics::Entities::PhysicalSphere::RecreateCollisionShape(float p_radius)
 	RecreateBody();
 }
 
-void OvPhysics::Entities::PhysicalSphere::SetLocalScaling(const OvMaths::FVector3 & p_scaling)
+void OvPhysics::Entities::PhysicalSphere::SetLocalScaling(const OvMaths::FVector3& p_scaling)
 {
-	float radiusScale = std::max(std::max(p_scaling.x, p_scaling.y), p_scaling.z);
-	m_shape->setLocalScaling({ radiusScale, radiusScale, radiusScale });
+	const float scale = std::max({ p_scaling.x, p_scaling.y, p_scaling.z });
+	m_shapeDesc.scaling = { scale, scale, scale };
 }

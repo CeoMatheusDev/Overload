@@ -113,7 +113,9 @@ OvEditor::Core::Context::Context(const std::filesystem::path& p_projectFolder) :
 	device->SetVsync(true);
 
 	/* Graphics context creation */
-	driver = std::make_unique<OvRendering::Context::Driver>(OvRendering::Settings::DriverSettings{ true });
+	driver = std::make_unique<OvRendering::Context::Driver>(OvRendering::Settings::DriverSettings{
+		.debugMode = true
+	});
 
 	std::filesystem::create_directories(Utils::FileSystem::kEditorDataPath);
 
