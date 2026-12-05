@@ -4,6 +4,7 @@
 * @licence: MIT
 */
 
+#include <format>
 #include <string>
 
 #include <tinyxml2.h>
@@ -15,6 +16,7 @@
 #include <OvCore/ResourceManagement/SoundManager.h>
 #include <OvCore/Global/ServiceLocator.h>
 #include <OvCore/Helpers/Serializer.h>
+#include <OvDebug/Logger.h>
 
 void OvCore::Helpers::Serializer::SerializeBoolean(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, bool p_value)
 {
@@ -256,8 +258,21 @@ void OvCore::Helpers::Serializer::DeserializeInt64(tinyxml2::XMLDocument & p_doc
 void OvCore::Helpers::Serializer::DeserializeUInt64(tinyxml2::XMLDocument& p_doc, tinyxml2::XMLNode* p_node, const std::string& p_name, uint64_t& p_out)
 {
 	if (auto element = p_node->FirstChildElement(p_name.c_str()); element)
+	{
 		if (const char* text = element->GetText())
-			p_out = std::stoull(text);
+		{
+			// std::stoull throws on malformed input, which would abort the whole
+			// scene/prefab loading. Log and keep the current value instead.
+			try
+			{
+				p_out = std::stoull(text);
+			}
+			catch (const std::exception&)
+			{
+				OVLOG_ERROR(std::format("Failed to parse \"{}\" as an uint64 for element \"{}\".", text, p_name));
+			}
+		}
+	}
 }
 
 void OvCore::Helpers::Serializer::DeserializeVec2(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvMaths::FVector2 & p_out)

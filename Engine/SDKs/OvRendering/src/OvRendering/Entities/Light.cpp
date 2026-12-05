@@ -4,6 +4,7 @@
 * @licence: MIT
 */
 
+#include <algorithm>
 #include <bit>
 #include <format>
 #include <limits>
@@ -61,14 +62,13 @@ namespace
 
 	uint32_t Pack(const OvMaths::FVector3& p_toPack)
 	{
-		OVASSERT(
-			p_toPack.x >= 0.f && p_toPack.x <= 1.f &&
-			p_toPack.y >= 0.f && p_toPack.y <= 1.f &&
-			p_toPack.z >= 0.f && p_toPack.z <= 1.f,
-			"Cannot pack color vector, one of its component is out of range [0;1]!"
-		);
-		
-		return Pack(static_cast<uint8_t>(p_toPack.x * 255.f), static_cast<uint8_t>(p_toPack.y * 255.f), static_cast<uint8_t>(p_toPack.z * 255.f), 0);
+		// Clamp to [0;1]: converting an out-of-range float to uint8_t would be
+		// undefined behavior (e.g. HDR colors above 1.0).
+		const auto x = std::clamp(p_toPack.x, 0.0f, 1.0f);
+		const auto y = std::clamp(p_toPack.y, 0.0f, 1.0f);
+		const auto z = std::clamp(p_toPack.z, 0.0f, 1.0f);
+
+		return Pack(static_cast<uint8_t>(x * 255.f), static_cast<uint8_t>(y * 255.f), static_cast<uint8_t>(z * 255.f), 0);
 	}
 
 	OvRendering::Entities::Camera CreateCamera(
@@ -196,7 +196,7 @@ float CalculatePointLightRadius(float p_constant, float p_linear, float p_quadra
 	TRY_GREATER(500.0f)
 	TRY_GREATER(250.0f)
 
-	while (true)
+	while (distance < 1000.0f)
 	{
 		if (CalculateLuminosity(p_constant, p_linear, p_quadratic, p_intensity, distance) < threshold) // If the light has a very low luminosity for the given distance, we consider the current distance as the light radius
 		{
@@ -207,6 +207,10 @@ float CalculatePointLightRadius(float p_constant, float p_linear, float p_quadra
 			distance += step;
 		}
 	}
+
+	// Reached when luminosity never drops below the threshold (e.g. NaN attenuation).
+	// Treat such lights as omniscient rather than looping forever.
+	return std::numeric_limits<float>::infinity();
 }
 
 float CalculateAmbientBoxLightRadius(const OvMaths::FVector3& p_position, const OvMaths::FVector3& p_size)
