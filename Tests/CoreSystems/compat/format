@@ -1,0 +1,72 @@
+/**
+* Minimal <format> shim, only used by the headless test when the host standard library
+* does not provide <format> (e.g. libstdc++ 12). It only supports plain "{}" placeholders,
+* which is all the compiled engine files use.
+*/
+#pragma once
+
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace std
+{
+	namespace compat_format
+	{
+		inline std::string Join(const std::vector<std::string>& p_arguments)
+		{
+			std::string result;
+
+			for (size_t index = 0; index < p_arguments.size(); ++index)
+			{
+				if (index > 0)
+				{
+					result += ", ";
+				}
+
+				result += p_arguments[index];
+			}
+
+			return result;
+		}
+
+		inline void Append(std::vector<std::string>&) {}
+
+		template <typename T, typename... Rest>
+		void Append(std::vector<std::string>& p_arguments, const T& p_value, Rest&&... p_rest)
+		{
+			std::ostringstream stream;
+			stream << p_value;
+			p_arguments.push_back(stream.str());
+			Append(p_arguments, std::forward<Rest>(p_rest)...);
+		}
+	}
+
+	template <typename... Args>
+	std::string format(std::string_view p_pattern, Args&&... p_args)
+	{
+		std::vector<std::string> arguments;
+		compat_format::Append(arguments, std::forward<Args>(p_args)...);
+
+		std::string result;
+		size_t argumentIndex = 0;
+
+		for (size_t index = 0; index < p_pattern.size(); ++index)
+		{
+			if (p_pattern[index] == '{' && index + 1 < p_pattern.size() && p_pattern[index + 1] == '}')
+			{
+				result += argumentIndex < arguments.size() ? arguments[argumentIndex] : std::string{};
+				++argumentIndex;
+				++index;
+			}
+			else
+			{
+				result += p_pattern[index];
+			}
+		}
+
+		return result;
+	}
+
+}

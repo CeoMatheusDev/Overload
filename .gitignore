@@ -18,3 +18,6 @@ Makefile
 # ImGui
 imgui.ini
 
+
+# Headless core systems test output
+Tests/CoreSystems/build/
