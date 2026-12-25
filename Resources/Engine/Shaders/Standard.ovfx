@@ -221,12 +221,19 @@ void main()
         u_RefractionIndex
     );
 
-    // Simple built-in tonemapping (Reinhard) and gamma correction for elements
-    // not affected by post-processing (e.g. debug, UI, etc.), but still aiming
-    // to approximate the final PBR look.
+    // Simple built-in tonemapping and gamma correction for elements not affected by
+    // post-processing (e.g. debug, UI, etc.), but still aiming to approximate the final
+    // PBR look. The ACES fitted curve (Narkowicz) keeps the saturated highlights that
+    // Reinhard desaturates, so emissive and very bright materials keep their hue.
     if (u_BuiltInToneMapping)
     {
-        pbr = pbr / (pbr + vec3(1.0));
+        const float a = 2.51;
+        const float b = 0.03;
+        const float c = 2.43;
+        const float d = 0.59;
+        const float e = 0.14;
+
+        pbr = clamp((pbr * (a * pbr + b)) / (pbr * (c * pbr + d) + e), 0.0, 1.0);
     }
 
     if (u_BuiltInGammaCorrection)

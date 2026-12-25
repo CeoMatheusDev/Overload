@@ -5,6 +5,7 @@
 */
 
 #include <bit>
+#include <cmath>
 #include <format>
 
 #include <OvDebug/Assertion.h>
@@ -93,6 +94,39 @@ namespace
 		lightCamera.SetPosition(lightPosition);
 		lightCamera.SetRotation(p_light.transform->GetWorldRotation()); // keep the forward from the directional light
 		lightCamera.CacheMatrices(p_light.shadowMapResolution, p_light.shadowMapResolution);
+
+		/* Shadow map stabilization.
+		* When the shadow camera follows the view camera, the shadow texel grid slides under the
+		* world every time the camera moves, which makes the shadow edges "swim" (visible shimmering
+		* on static geometry). Snapping the shadow camera origin to whole shadow texels, in light
+		* space, keeps the grid fixed in the world: only the covered area moves. */
+		if (p_light.shadowFollowCamera && p_light.shadowMapResolution > 0)
+		{
+			const float texelWorldSize =
+				(2.0f * p_light.shadowAreaSize) / static_cast<float>(p_light.shadowMapResolution);
+
+			const auto& viewMatrix = lightCamera.GetViewMatrix();
+			const auto worldOriginInLightSpace = viewMatrix * OvMaths::FVector4{ 0.0f, 0.0f, 0.0f, 1.0f };
+
+			const float snappedX = std::floor(worldOriginInLightSpace.x / texelWorldSize) * texelWorldSize;
+			const float snappedY = std::floor(worldOriginInLightSpace.y / texelWorldSize) * texelWorldSize;
+
+			const auto snapInLightSpace = OvMaths::FVector4{
+				snappedX - worldOriginInLightSpace.x,
+				snappedY - worldOriginInLightSpace.y,
+				0.0f,
+				0.0f
+			};
+
+			const auto snapInWorldSpace = OvMaths::FMatrix4::Inverse(viewMatrix) * snapInLightSpace;
+
+			lightCamera.SetPosition(
+				lightPosition +
+				OvMaths::FVector3{ snapInWorldSpace.x, snapInWorldSpace.y, snapInWorldSpace.z }
+			);
+
+			lightCamera.CacheMatrices(p_light.shadowMapResolution, p_light.shadowMapResolution);
+		}
 
 		return lightCamera;
 	}

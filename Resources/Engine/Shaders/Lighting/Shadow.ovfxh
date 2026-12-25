@@ -12,25 +12,49 @@ float CalculateShadowFalloff(vec3 projCoords, float intensity)
     return 1.0 - pow(1.0 - dist, intensity);
 }
 
-// PCF (Percentage-Closer Filtering) shadows => AKA Soft Shadows
+// Fades the shadow out as it approaches the border of the shadow map, so a shadow falling
+// outside of the light's effect area doesn't end with a hard, visible straight edge.
+float CalculateShadowEdgeFade(vec3 projCoords, float fadeRange)
+{
+    const vec2 distanceToEdge = min(projCoords.xy, vec2(1.0) - projCoords.xy);
+    const float edgeDistance = min(distanceToEdge.x, distanceToEdge.y);
+    return smoothstep(0.0, fadeRange, edgeDistance);
+}
+
+// Interleaved gradient noise (Jimenez). Used to rotate the PCF kernel per pixel, which turns
+// the repetition of the sample pattern into high-frequency noise that is much less visible
+// than the banding of a fixed grid kernel.
+float InterleavedGradientNoise(vec2 fragCoord)
+{
+    return fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
+}
+
+// Evenly distributes samples over a disk (Vogel spiral), which covers the penumbra with fewer
+// taps than a square grid for the same amount of blur.
+vec2 VogelDiskSample(int index, int sampleCount, float rotation)
+{
+    const float goldenAngle = 2.39996323;
+    const float radius = sqrt((float(index) + 0.5) / float(sampleCount));
+    const float theta = float(index) * goldenAngle + rotation;
+    return radius * vec2(cos(theta), sin(theta));
+}
+
+// PCF (Percentage-Closer Filtering) shadows => AKA Soft Shadows.
+// 16 Vogel-distributed taps, rotated per pixel.
 float CalculateSoftShadow(sampler2D shadowMap, vec3 projCoords, float bias, float texelSize)
 {
-    const int range = 1;
-    const float invSamples = 1.0 / pow((range * 2 + 1), 2);
+    const int sampleCount = 16;
+    const float rotation = InterleavedGradientNoise(gl_FragCoord.xy) * 6.28318530718;
 
     float shadow = 0.0;
 
-    for (int x = -range; x <= range; ++x)
+    for (int i = 0; i < sampleCount; ++i)
     {
-        for (int y = -range; y <= range; ++y)
-        {
-            const vec2 offset = vec2(x, y) * texelSize;
-            const vec3 offsettedProjCoords = vec3(projCoords.xy + offset, projCoords.z);
-            shadow += SampleShadow(shadowMap, offsettedProjCoords, bias);
-        }
+        const vec2 offset = VogelDiskSample(i, sampleCount, rotation) * texelSize;
+        shadow += SampleShadow(shadowMap, vec3(projCoords.xy + offset, projCoords.z), bias);
     }
 
-    return shadow * invSamples;
+    return shadow / float(sampleCount);
 }
 
 // Default shadow calculation
@@ -46,17 +70,47 @@ float CalculateShadowBias(vec3 normal, vec3 lightDir, float texelSize)
     return max(k * (1.0 - dot(normal, lightDir)), k);
 }
 
+// Receiver-plane depth bias: instead of using a single constant bias, the depth slope of the
+// receiver is measured from the screen-space derivatives of the shadow coordinates. This scales
+// the bias with the surface slope, which removes most of the acne on grazing surfaces without
+// introducing the peter-panning that a large constant bias would cause.
+float CalculateReceiverPlaneBias(vec3 projCoords, vec2 texelSize)
+{
+    const vec3 dX = dFdx(projCoords);
+    const vec3 dY = dFdy(projCoords);
+
+    const float depthPerTexelX = abs(dX.z) / max(abs(dX.x), 1e-6) * texelSize.x;
+    const float depthPerTexelY = abs(dY.z) / max(abs(dY.y), 1e-6) * texelSize.y;
+
+    // Taking the minimum avoids over-biasing when one of the axes is degenerate (edge-on surface)
+    const float depthSlope = min(depthPerTexelX, depthPerTexelY);
+
+    return clamp(2.0 * depthSlope + 0.0005, 0.0005, 0.02);
+}
+
 float CalculateShadow(vec4 fragPosLightSpace, sampler2D shadowMap, vec3 normal, vec3 lightDir)
 {
-    const float texelSize = 1.0 / vec2(textureSize(shadowMap, 0)).x;
-    const vec3 projCoords = (fragPosLightSpace.xyz / fragPosLightSpace.w) * 0.5 + 0.5;
+    const float texelSize = 1.0 / float(textureSize(shadowMap, 0).x);
+    const float w = fragPosLightSpace.w;
+    const vec3 projCoords = (fragPosLightSpace.xyz / max(abs(w), 1e-6)) * 0.5 + 0.5;
 
-    if (projCoords.z > 1.0) return 0.0;
+    // Screen-space derivatives are only defined in uniform control flow, so the receiver-plane
+    // bias is evaluated before any per-fragment early-out.
+    const float receiverPlaneBias = CalculateReceiverPlaneBias(projCoords, vec2(texelSize));
 
-    float bias = CalculateShadowBias(normal, lightDir, texelSize);
+    // Fragment behind the light: it is not lit by this light, and therefore not shadowed either.
+    if (w <= 0.0) return 0.0;
+
+    // Outside of the shadow volume (in front of the near plane or behind the far plane)
+    if (projCoords.z > 1.0 || projCoords.z < 0.0) return 0.0;
+
+    const float normalBias = CalculateShadowBias(normal, lightDir, texelSize);
+    const float bias = max(normalBias, receiverPlaneBias);
+
     float shadow = CalculateSoftShadow(shadowMap, projCoords, bias, texelSize);
-    
-    shadow *= CalculateShadowFalloff(projCoords, 8);
 
-    return shadow;
+    shadow *= CalculateShadowFalloff(projCoords, 8);
+    shadow *= CalculateShadowEdgeFade(projCoords, 0.02);
+
+    return clamp(shadow, 0.0, 1.0);
 }

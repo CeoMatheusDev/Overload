@@ -62,6 +62,7 @@ Check out our [issues](https://github.com/Overload-Technologies/Overload/issues)
 
 # Documentation
 - [Runtime & editor systems](Docs/RuntimeSystems.md): actors, assets, prefabs, editor tools and the build pipeline.
+- [Rendering](Docs/Rendering.md): PBR lighting, shadows and reflections, and how to check shaders without a GPU.
 
 Check-out Overload's [documentation](https://github.com/Overload-Technologies/Overload/wiki) to find **sample projects**, **tutorials** & the **scripting API**!
 

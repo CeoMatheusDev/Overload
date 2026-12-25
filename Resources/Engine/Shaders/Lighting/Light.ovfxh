@@ -133,52 +133,118 @@ float CalculateAttenuation(vec3 lightPos, vec3 fragPos, float constant, float li
 {
     const float distance = length(lightPos - fragPos);
     const float attenuation = constant + linear * distance + quadratic * (distance * distance);
-    return 1.0 / attenuation;
+
+    // Avoids a division by zero for lights with a null attenuation polynomial
+    return 1.0 / max(attenuation, 1e-6);
+}
+
+// Distance at which a light stops contributing, derived from the attenuation polynomial.
+// This mirrors the range computed by the engine (1/255 luminosity cutoff), so the light fades
+// out exactly where the CPU side considers it irrelevant.
+float CalculateAttenuationRange(float constant, float linear, float quadratic, float intensity)
+{
+    const float attenuationThreshold = 255.0 * max(abs(intensity), 1e-4);
+
+    if (quadratic <= 1e-6)
+    {
+        return linear <= 1e-6 ? 1e6 : max(attenuationThreshold - constant, 0.0) / linear;
+    }
+
+    const float discriminant = linear * linear - 4.0 * quadratic * (constant - attenuationThreshold);
+
+    if (discriminant <= 0.0)
+    {
+        return 0.0;
+    }
+
+    return max((-linear + sqrt(discriminant)) / (2.0 * quadratic), 0.0);
+}
+
+// Smooth window in [0, 1] reaching exactly 0 at the light range.
+// Truncating the attenuation abruptly at that distance would produce a visible hard rim
+// on the floor around point and spot lights.
+float CalculateRangeWindow(float distanceToLight, float range)
+{
+    if (range <= 0.0)
+    {
+        return 0.0;
+    }
+
+    const float normalized = clamp(distanceToLight / range, 0.0, 1.0);
+    const float squared = normalized * normalized;
+
+    return max(1.0 - squared * squared, 0.0);
 }
 
 LightContribution CalculatePointLightContribution(PointLight light, vec3 fragPos)
 {
-    const vec3 L = normalize(light.position - fragPos);
+    const vec3 toLight = light.position - fragPos;
+    const float distanceToLight = max(length(toLight), 1e-5);
+    const vec3 L = toLight / distanceToLight;
+
     const float attenuation = CalculateAttenuation(light.position, fragPos, light.constant, light.linear, light.quadratic);
-    const vec3 radiance = light.color * light.intensity * attenuation;
-    
+    const float range = CalculateAttenuationRange(light.constant, light.linear, light.quadratic, light.intensity);
+    const float window = CalculateRangeWindow(distanceToLight, range);
+
+    const vec3 radiance = light.color * light.intensity * attenuation * window;
+
     return LightContribution(radiance, L);
 }
 
 LightContribution CalculateDirectionalLightContribution(DirectionalLight light, vec3 fragPos, vec3 N, sampler2D shadowMap, mat4 lightSpaceMatrix)
 {
-    const vec3 L = -light.direction;
-    
+    // The light direction is the direction the light is facing, so the vector pointing
+    // towards the light is its opposite (normalized in case the transform isn't unit length).
+    const vec3 L = normalize(-light.direction);
+
     float lightCoeff = light.intensity;
-    
+
     // Apply shadow if enabled
     if (light.hasShadow)
     {
-        vec4 fragPosLightSpace = lightSpaceMatrix * vec4(fragPos, 1.0);
-        float shadow = CalculateShadow(fragPosLightSpace, shadowMap, N, light.direction);
+        const vec4 fragPosLightSpace = lightSpaceMatrix * vec4(fragPos, 1.0);
+
+        // The bias is scaled by the angle between the surface and the light, so it expects the
+        // direction pointing towards the light (L), not the light forward vector.
+        const float shadow = CalculateShadow(fragPosLightSpace, shadowMap, N, L);
         lightCoeff *= (1.0 - shadow);
     }
-    
+
     const vec3 radiance = light.color * lightCoeff;
-    
+
     return LightContribution(radiance, L);
 }
 
 LightContribution CalculateSpotLightContribution(SpotLight light, vec3 fragPos)
 {
-    const vec3 L = normalize(light.position - fragPos);
+    const vec3 toLight = light.position - fragPos;
+    const float distanceToLight = max(length(toLight), 1e-5);
+    const vec3 L = toLight / distanceToLight;
+    const vec3 lightDirection = normalize(-light.direction);
+
     const float attenuation = CalculateAttenuation(light.position, fragPos, light.constant, light.linear, light.quadratic);
-    
-    // Calculate spot intensity
-    const float cutOff = cos(radians(light.innerCutoff));
-    const float outerCutOff = cos(radians(light.outerCutoff));
-    const vec3 lightDirection = normalize(light.position - fragPos);
-    const float theta = dot(lightDirection, normalize(-light.direction));
-    const float epsilon = cutOff - outerCutOff;
-    const float spotIntensity = clamp((theta - outerCutOff) / epsilon, 0.0, 1.0);
-    
-    const vec3 radiance = light.color * light.intensity * attenuation * spotIntensity;
-    
+    const float range = CalculateAttenuationRange(light.constant, light.linear, light.quadratic, light.intensity);
+    const float window = CalculateRangeWindow(distanceToLight, range);
+
+    // Angular falloff between the inner and outer cones.
+    // The cutoffs are converted after being ordered, because a light configured with an outer
+    // cutoff smaller than its inner cutoff used to produce a negative cone.
+    const float innerAngle = min(light.innerCutoff, light.outerCutoff);
+    const float outerAngle = max(light.innerCutoff, light.outerCutoff);
+    const float cosInner = cos(radians(innerAngle));
+    const float cosOuter = cos(radians(outerAngle));
+
+    const float theta = dot(L, lightDirection);
+
+    // smoothstep gives a softer penumbra than a linear ramp, and a null or negative cone
+    // falls back to a hard edge instead of producing an undefined result.
+    const float coneDelta = cosInner - cosOuter;
+    const float spotIntensity = coneDelta > 1e-4
+        ? smoothstep(cosOuter, cosInner, theta)
+        : step(cosOuter, theta);
+
+    const vec3 radiance = light.color * light.intensity * attenuation * window * spotIntensity;
+
     return LightContribution(radiance, L);
 }
 
