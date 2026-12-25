@@ -138,6 +138,13 @@ namespace OvCore::SceneSystem
 		ECS::Actor* InstantiatePrefab(const std::string& p_prefabPath, ECS::Actor& p_parent);
 
 		/**
+		* Creates a deep copy of the given actor and of its children, and inserts it
+		* in the scene under the same parent. The copies receive brand new IDs and GUIDs.
+		* @param p_source
+		*/
+		ECS::Actor* DuplicateActor(ECS::Actor& p_source);
+
+		/**
 		* Destroy and actor and return true on success
 		* @param p_target (The actor to remove from the scene)
 		*/

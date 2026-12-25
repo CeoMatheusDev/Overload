@@ -28,6 +28,12 @@ namespace tinyxml2
 namespace OvEditor::Core
 {
 	enum class EGizmoOperation;
+	struct EditorToolHost;
+
+	namespace Tools
+	{
+		class BuildTool;
+	}
 
 	enum class EBuildType : int
 	{
@@ -65,6 +71,32 @@ namespace OvEditor::Core
 		* Returns the context
 		*/
 		Context& GetContext();
+
+		/**
+		* Defines the services offered to the editor tools
+		* @param p_toolHost
+		*/
+		void SetToolHost(EditorToolHost* p_toolHost);
+
+		/**
+		* Returns the build tool (Or nullptr when it is not registered)
+		*/
+		Tools::BuildTool* GetBuildTool();
+
+		/**
+		* Saves the current editor layout
+		*/
+		bool SaveEditorLayout();
+
+		/**
+		* Restores the saved editor layout
+		*/
+		bool ReloadEditorLayout();
+
+		/**
+		* Restores the layout shipped with the engine
+		*/
+		bool ResetEditorLayoutToDefault();
 
 		/**
 		* Returns the panels manager
@@ -523,6 +555,8 @@ namespace OvEditor::Core
 		std::vector<std::pair<uint32_t, std::function<void()>>> m_delayedActions;
 
 		std::unique_ptr<tinyxml2::XMLDocument> m_sceneBackup;
+
+		EditorToolHost* m_toolHost = nullptr;
 	};
 }
 

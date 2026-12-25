@@ -6,6 +6,7 @@
 
 #include <tracy/Tracy.hpp>
 
+#include <OvCore/SceneSystem/PrefabOperations.h>
 #include <OvDebug/Logger.h>
 #include <OvGame/Core/Game.h>
 #include <OvTools/Utils/PathParser.h>
@@ -35,6 +36,36 @@ OvGame::Core::Game::Game(Context & p_context) :
 		OvRendering::Features::EFeatureExecutionPolicy::ALWAYS
 	>();
 	#endif
+
+	/* Prefabs are resolved through the packaged asset roots (Data/User/Assets and Data/Engine) */
+	{
+		const auto engineAssets = m_context.engineAssetsPath;
+		const auto projectAssets = m_context.projectAssetsPath;
+
+		OvCore::SceneSystem::PrefabOperations::SetAssetPathResolver(
+			[engineAssets, projectAssets](const std::string& p_path) -> std::filesystem::path
+			{
+				if (p_path.empty())
+				{
+					return {};
+				}
+
+				if (p_path.front() == ':')
+				{
+					return engineAssets / p_path.substr(1);
+				}
+
+				const std::filesystem::path path{ p_path };
+
+				if (path.is_absolute())
+				{
+					return path;
+				}
+
+				return projectAssets / path;
+			}
+		);
+	}
 
 	std::string startupScenePath = m_context.projectSettings.Get<std::string>("start_scene");
 	startupScenePath = OvTools::Utils::PathParser::MakeNonWindowsStyle(startupScenePath);

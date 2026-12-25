@@ -5,6 +5,7 @@
 */
 
 #include <algorithm>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -306,6 +307,39 @@ OvCore::ECS::Actor* OvCore::SceneSystem::Scene::InstantiatePrefabInternal(
 	return instantiatedRoot;
 }
 
+OvCore::ECS::Actor* OvCore::SceneSystem::Scene::DuplicateActor(ECS::Actor& p_source)
+{
+	const std::function<ECS::Actor*(ECS::Actor&, ECS::Actor*)> duplicate = [&](ECS::Actor& p_actor, ECS::Actor* p_parent) -> ECS::Actor*
+	{
+		auto& copy = CreateActor(p_actor.GetName(), p_actor.GetTag());
+
+		/* Components, behaviours and overrides are copied through the serialization layer,
+		   which guarantees that a duplicated actor is exactly equivalent to its source. */
+		PrefabOperations::ApplySnapshot(copy, PrefabOperations::SnapshotActor(p_actor));
+
+		copy.SetName(p_actor.GetName());
+		copy.SetTag(p_actor.GetTag());
+		copy.SetActive(p_actor.IsSelfActive());
+		copy.SetPrefabSource(p_actor.GetPrefabSource());
+		copy.SetPrefabNodeGUID(p_actor.GetPrefabNodeGUID());
+		copy.SetPrefabOverrides(p_actor.GetPrefabOverrides());
+
+		if (p_parent)
+		{
+			copy.SetParent(*p_parent);
+		}
+
+		for (auto* child : p_actor.GetChildren())
+		{
+			duplicate(*child, &copy);
+		}
+
+		return &copy;
+	};
+
+	return duplicate(p_source, p_source.GetParent());
+}
+
 bool OvCore::SceneSystem::Scene::DestroyActor(ECS::Actor& p_target)
 {
 	auto found = std::find_if(m_actors.begin(), m_actors.end(), [&p_target](OvCore::ECS::Actor* element)
@@ -492,6 +526,12 @@ void OvCore::SceneSystem::Scene::OnSerialize(tinyxml2::XMLDocument & p_doc, tiny
 
 	for (auto& actor : m_actors)
 	{
+		if (actor->IsPrefabInstance() && actor->ArePrefabOverridesTracked())
+		{
+			/* Refresh the override set so the scene always describes the current instance tweaks */
+			PrefabOperations::UpdateOverrides(*actor);
+		}
+
 		actor->OnSerialize(p_doc, actorsNode);
 	}
 }
@@ -523,6 +563,22 @@ void OvCore::SceneSystem::Scene::OnDeserialize(tinyxml2::XMLDocument & p_doc, ti
 			{
 				if (auto found = FindActorByID(actor->GetParentID()); found)
 					actor->SetParent(*found);
+			}
+		}
+
+		/* Prefab instances that track their overrides are synchronized with their prefab asset:
+		   changes made to the prefab are applied, while instance tweaks are preserved. */
+		const auto loadedActors = m_actors;
+
+		PrefabOperations::PrefabSyncOptions syncOptions;
+		syncOptions.createActor = [this]() -> ECS::Actor& { return CreateActor(); };
+		syncOptions.destroyActor = [](ECS::Actor& p_actor) { p_actor.MarkAsDestroy(); };
+
+		for (auto actor : loadedActors)
+		{
+			if (actor->HasPrefabSource() && actor->ArePrefabOverridesTracked())
+			{
+				PrefabOperations::SynchronizeInstance(*actor, syncOptions);
 			}
 		}
 	}

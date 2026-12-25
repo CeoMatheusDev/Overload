@@ -22,7 +22,10 @@
 #include <OvTools/Utils/SystemCalls.h>
 
 #include <OvEditor/Core/Editor.h>
+#include <OvEditor/Core/EditorEvents.h>
+#include <OvEditor/Core/Tools/BuildTool.h>
 #include <OvEditor/Panels/AssetBrowser.h>
+#include <OvEditor/Panels/BuildReportPanel.h>
 #include <OvEditor/Panels/ItemPicker.h>
 #include <OvEditor/Panels/AssetProperties.h>
 #include <OvEditor/Panels/AssetView.h>
@@ -39,6 +42,7 @@
 #include <OvEditor/Panels/TextureDebugger.h>
 #include <OvEditor/Panels/Toolbar.h>
 #include <OvEditor/Settings/EditorSettings.h>
+#include <OvEditor/Utils/FileSystem.h>
 #include <OvPhysics/Core/PhysicsEngine.h>
 #include <OvUI/Settings/PanelWindowSettings.h>
 
@@ -50,17 +54,61 @@ using namespace OvRendering::Resources::Parsers;
 OvEditor::Core::Editor::Editor(Context& p_context) :
 	m_context(p_context),
 	m_panelsManager(m_canvas),
-	m_editorActions(m_context, m_panelsManager)
+	m_editorActions(m_context, m_panelsManager),
+	m_layoutManager(*p_context.uiManager)
 {
 	SetupUI();
+
+	/* Restore (or create) the layout of this project */
+	m_layoutManager.Initialize(
+		Utils::FileSystem::kLayoutsFolderPath,
+		m_context.projectFile.stem().string(),
+		std::filesystem::current_path() / "Config" / "layout.ini"
+	);
+
+	SetupTools();
 
 	m_context.sceneManager.LoadDefaultScene();
 }
 
 OvEditor::Core::Editor::~Editor()
 {
+	m_toolRegistry.DetachAll();
+	m_layoutManager.Shutdown();
 	Settings::EditorSettings::Save();
 	m_context.sceneManager.UnloadCurrentScene();
+}
+
+void OvEditor::Core::Editor::SetupTools()
+{
+	m_toolHost = std::make_unique<EditorToolHost>(EditorToolHost{
+		m_context,
+		m_editorActions,
+		m_panelsManager,
+		m_eventBus,
+		m_commandStack,
+		m_layoutManager,
+		m_toolRegistry
+	});
+
+	m_editorActions.SetToolHost(m_toolHost.get());
+
+	m_toolRegistry.Register<Tools::BuildTool>(m_toolHost.get());
+
+	m_eventBus.Subscribe<BuildFinishedEvent>([this](const BuildFinishedEvent& p_event)
+	{
+		if (!m_buildReportPanel)
+		{
+			return;
+		}
+
+		m_buildReportPanel->SetReport(p_event.report);
+
+		if (p_event.succeeded)
+		{
+			m_buildReportPanel->Open();
+		}
+	});
 }
 
 void OvEditor::Core::Editor::SetupUI()
@@ -202,6 +250,9 @@ void OvEditor::Core::Editor::SetupUI()
 	m_panelsManager.CreatePanel<Panels::ProjectSettings>("Project Settings", false, settings);
 	m_panelsManager.CreatePanel<Panels::AssetProperties>("Asset Properties", false, settings);
 	m_panelsManager.CreatePanel<Panels::TextureDebugger>("Texture Debugger", false, settings);
+	m_panelsManager.CreatePanel<Panels::BuildReportPanel>("Build Report", false, settings);
+
+	m_buildReportPanel = &m_panelsManager.GetPanelAs<Panels::BuildReportPanel>("Build Report");
 
 	// Needs to be called after all panels got created, because some settings in this menu depend on other panels
 	m_panelsManager.GetPanelAs<Panels::MenuBar>("Menu Bar").InitializeSettingsMenu();
@@ -215,6 +266,26 @@ void OvEditor::Core::Editor::SetupUI()
 	);
 
 	m_canvas.AddPanel(*m_itemPicker);
+}
+
+OvEditor::Core::EditorEventBus& OvEditor::Core::Editor::GetEventBus()
+{
+	return m_eventBus;
+}
+
+OvEditor::Core::CommandStack& OvEditor::Core::Editor::GetCommandStack()
+{
+	return m_commandStack;
+}
+
+OvEditor::Core::EditorToolRegistry& OvEditor::Core::Editor::GetToolRegistry()
+{
+	return m_toolRegistry;
+}
+
+OvEditor::Core::LayoutManager& OvEditor::Core::Editor::GetLayoutManager()
+{
+	return m_layoutManager;
 }
 
 void OvEditor::Core::Editor::PreUpdate()
@@ -233,6 +304,7 @@ void OvEditor::Core::Editor::Update(float p_deltaTime)
 	UpdateCurrentEditorMode(p_deltaTime);
 	RenderViews(p_deltaTime);
 	UpdateEditorPanels(p_deltaTime);
+	m_toolRegistry.Update(p_deltaTime);
 	RenderEditorUI(p_deltaTime);
 	m_editorActions.ExecuteDelayedActions();
 }
@@ -253,6 +325,23 @@ void OvEditor::Core::Editor::HandleGlobalShortcuts()
 	const bool isControlPressed =
 		m_context.inputManager->GetKeyState(OvWindowing::Inputs::EKey::KEY_LEFT_CONTROL) == OvWindowing::Inputs::EKeyState::KEY_DOWN ||
 		m_context.inputManager->GetKeyState(OvWindowing::Inputs::EKey::KEY_RIGHT_CONTROL) == OvWindowing::Inputs::EKeyState::KEY_DOWN;
+
+	/* Undo / redo */
+	if (isControlPressed)
+	{
+		if (m_context.inputManager->IsKeyPressed(OvWindowing::Inputs::EKey::KEY_Z))
+		{
+			OVLOG_INFO(m_commandStack.Undo()
+				? "Undo: " + m_commandStack.GetRedoName()
+				: "Nothing to undo.");
+		}
+		else if (m_context.inputManager->IsKeyPressed(OvWindowing::Inputs::EKey::KEY_Y))
+		{
+			OVLOG_INFO(m_commandStack.Redo()
+				? "Redo: " + m_commandStack.GetUndoName()
+				: "Nothing to redo.");
+		}
+	}
 
 	if (isControlPressed && (isSceneViewFocused || isHierarchyFocused))
 	{

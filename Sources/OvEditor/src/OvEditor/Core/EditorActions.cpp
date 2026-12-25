@@ -10,8 +10,12 @@
 #include "OvTools/Utils/OptRef.h"
 #include <filesystem>
 #include <fstream>
+#include <format>
 #include <iostream>
+#include <map>
 #include <ranges>
+#include <span>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -32,6 +36,12 @@
 #include <OvCore/Helpers/GUIHelpers.h>
 
 #include <OvEditor/Core/EditorActions.h>
+#include <OvEditor/Core/EditorEventBus.h>
+#include <OvEditor/Core/EditorEvents.h>
+#include <OvEditor/Core/EditorToolHost.h>
+#include <OvEditor/Core/EditorToolRegistry.h>
+#include <OvEditor/Core/LayoutManager.h>
+#include <OvEditor/Core/Tools/BuildTool.h>
 #include <OvEditor/Core/GizmoBehaviour.h>
 #include <OvEditor/Helpers/PickerHelpers.h>
 #include <OvEditor/Panels/AssetBrowser.h>
@@ -476,6 +486,11 @@ void OvEditor::Core::EditorActions::LoadSceneFromDisk(const std::string& p_path,
 
 	OVLOG_INFO("Scene loaded from disk: " + m_context.sceneManager.GetCurrentSceneSourcePath());
 	m_panelsManager.GetPanelAs<OvEditor::Panels::SceneView>("Scene View").Focus();
+
+	if (m_toolHost)
+	{
+		m_toolHost->events.Publish(SceneEvent{ m_context.sceneManager.GetCurrentSceneSourcePath() });
+	}
 }
 
 bool OvEditor::Core::EditorActions::IsCurrentSceneLoadedFromDisk() const
@@ -498,6 +513,11 @@ void OvEditor::Core::EditorActions::SaveSceneChanges()
 		const std::string currentScenePath = m_context.sceneManager.GetCurrentSceneSourcePath();
 		SaveSceneToDisk(*currentScene, currentScenePath);
 		OVLOG_INFO("Current scene saved to: " + currentScenePath);
+
+		if (m_toolHost)
+		{
+			m_toolHost->events.Publish(SceneEvent{ currentScenePath });
+		}
 	}
 	else
 	{
@@ -622,228 +642,108 @@ void OvEditor::Core::EditorActions::Build(bool p_autoRun, bool p_tempFolder)
 	);
 }
 
+namespace
+{
+	/**
+	* Reads the project file as a plain key/value map (Used to write the runtime Game.ini)
+	* @param p_path
+	*/
+	std::map<std::string, std::string> ReadProjectSettingsFile(const std::filesystem::path& p_path)
+	{
+		std::map<std::string, std::string> settings;
+
+		if (std::ifstream stream{ p_path })
+		{
+			std::string line;
+
+			while (std::getline(stream, line))
+			{
+				if (!line.empty() && line.back() == '\r')
+				{
+					line.pop_back();
+				}
+
+				if (line.empty() || line.front() == '[' || line.front() == ';' || line.front() == '#')
+				{
+					continue;
+				}
+
+				const auto separator = line.find('=');
+
+				if (separator == std::string::npos)
+				{
+					continue;
+				}
+
+				auto key = line.substr(0, separator);
+				auto value = line.substr(separator + 1);
+
+				while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
+				{
+					key.pop_back();
+				}
+
+				const auto firstCharacter = value.find_first_not_of(" \t");
+
+				if (firstCharacter != std::string::npos)
+				{
+					value = value.substr(firstCharacter);
+				}
+
+				if (!key.empty())
+				{
+					settings[key] = value;
+				}
+			}
+		}
+
+		return settings;
+	}
+
+	OvCore::BuildSystem::EBuildConfiguration ToBuildConfiguration(OvEditor::Core::EBuildType p_buildType)
+	{
+		using namespace OvCore::BuildSystem;
+
+		switch (p_buildType)
+		{
+		case OvEditor::Core::EBuildType::Debug: return EBuildConfiguration::DEBUG;
+		case OvEditor::Core::EBuildType::Publish: return EBuildConfiguration::PUBLISH;
+		default: return EBuildConfiguration::RELEASE;
+		}
+	}
+}
+
 void OvEditor::Core::EditorActions::BuildAtLocation(
 	EBuildType p_buildType,
 	const std::filesystem::path& p_buildPath,
 	bool p_autoRun
 )
 {
-	const std::string extension = 
-#if defined(_WIN32)
-		".exe";
-#else
-		"";
-#endif
+	using namespace OvCore::BuildSystem;
 
-	const std::string executableName = m_context.projectSettings.Get<std::string>("executable_name") + extension;
+	auto* buildTool = GetBuildTool();
 
-	bool failed = false;
-
-	OVLOG_INFO(std::format("Preparing to build at location: \"{}\"", p_buildPath.string()));
-
-	std::filesystem::remove_all(p_buildPath);
-
-	if (std::filesystem::create_directory(p_buildPath))
+	if (!buildTool)
 	{
-		OVLOG_INFO("Build directory created");
-
-		if (std::filesystem::create_directory(p_buildPath / "Data"))
-		{
-			OVLOG_INFO("Data directory created");
-
-			if (std::filesystem::create_directory(p_buildPath / "Data" / "User"))
-			{
-				OVLOG_INFO("Data/User directory created");
-
-				std::error_code err;
-
-				std::filesystem::copy(m_context.projectFile, p_buildPath / "Data" / "User" / "Game.ini", err);
-
-				if (!err)
-				{
-					OVLOG_INFO("Data/User/Game.ini file generated");
-		
-					std::filesystem::copy(
-						m_context.projectAssetsPath,
-						p_buildPath / "Data" / "User" / "Assets",
-						std::filesystem::copy_options::recursive,
-						err
-					);
-
-					auto sceneFileName = m_context.projectSettings.Get<std::string>("start_scene");
-					sceneFileName = OvTools::Utils::PathParser::MakeNonWindowsStyle(sceneFileName);
-
-					if (!std::filesystem::exists(p_buildPath / "Data" / "User" / "Assets" / sceneFileName))
-					{
-						OVLOG_ERROR("Failed to find Start Scene at expected path. Verify your Project Setings.");
-
-						OvWindowing::Dialogs::MessageBox message(
-							"Build Failure",
-							"An error occured during the building of your game.\nCheck the console for more information",
-							OvWindowing::Dialogs::MessageBox::EMessageType::ERROR,
-							OvWindowing::Dialogs::MessageBox::EButtonLayout::OK,
-							true
-						);
-
-						std::filesystem::remove_all(p_buildPath);
-						return;						
-					}
-
-					if (!err)
-					{
-						OVLOG_INFO("Data/User/Assets/ directory copied");
-
-						std::filesystem::copy(
-							m_context.engineAssetsPath,
-							p_buildPath / "Data" / "Engine",
-							std::filesystem::copy_options::recursive,
-							err
-						);
-
-						if (!err)
-						{
-							OVLOG_INFO("Data/Engine/ directory copied");
-						}
-						else
-						{
-							OVLOG_ERROR("Data/Engine/ directory failed to copy");
-							failed = true;
-						}
-					}
-					else
-					{
-						OVLOG_ERROR("Data/User/Assets/ directory failed to copy");
-						failed = true;
-					}
-				}
-				else
-				{
-					OVLOG_ERROR("Data/User/Game.ini file failed to generate");
-					failed = true;
-				}
-
-				const auto builderFolder = std::filesystem::current_path() / "Builder" / GetBuildTypeName(p_buildType);
-
-				const std::string initialExecutableName = "OvGame" + extension;
-
-				if (std::filesystem::exists(builderFolder) && std::filesystem::exists(builderFolder / initialExecutableName))
-				{
-					std::error_code err;
-
-					std::filesystem::copy(builderFolder, p_buildPath, err);
-
-					if (!err)
-					{
-						OVLOG_INFO("Builder data (Dlls and executable) copied");
-							
-						std::filesystem::rename(p_buildPath / initialExecutableName, p_buildPath / executableName, err);
-
-						if (!err)
-						{
-							OVLOG_INFO("Game executable renamed to " + executableName);
-
-#if defined(_WIN32)
-							if (const std::string windowIconPath = m_context.projectSettings.GetOrDefault("window_icon", std::string{}); !windowIconPath.empty())
-							{
-								const std::filesystem::path windowIconRealPath{ GetRealPath(windowIconPath) };
-
-								if (!std::filesystem::exists(windowIconRealPath))
-								{
-									OVLOG_WARNING(
-										std::format(
-											"Window icon \"{}\" was not found. Keeping default executable icon.",
-											windowIconRealPath.string()
-										)
-									);
-								}
-								else if (OvRendering::Data::Image iconImage{ windowIconRealPath }; !iconImage)
-								{
-									OVLOG_WARNING(
-										std::format(
-											"Failed to load window icon \"{}\". Keeping default executable icon.",
-											windowIconRealPath.string()
-										)
-									);
-								}
-								else if (iconImage.isHDR)
-								{
-									OVLOG_WARNING(
-										std::format(
-											"Window icon \"{}\" is HDR and cannot be used for executable icons. Keeping default executable icon.",
-											windowIconRealPath.string()
-										)
-									);
-								}
-								else
-								{
-									const size_t iconByteCount = static_cast<size_t>(iconImage.width) * static_cast<size_t>(iconImage.height) * 4u;
-									const auto iconBytes = std::span<const uint8_t>{ static_cast<const uint8_t*>(iconImage.data), iconByteCount };
-									if (!OvTools::Utils::SystemCalls::SetExecutableIcon(
-										p_buildPath / executableName,
-										iconBytes,
-										static_cast<uint32_t>(iconImage.width),
-										static_cast<uint32_t>(iconImage.height)
-									))
-									{
-										OVLOG_WARNING(
-											std::format(
-												"Failed to apply executable icon from \"{}\". Keeping default executable icon.",
-												windowIconRealPath.string()
-											)
-										);
-									}
-								}
-							}
-#endif
-
-							if (p_autoRun)
-							{
-								const auto exePath = p_buildPath / executableName;
-								OVLOG_INFO(std::format("Launching the game at location: \"{}\"", exePath.string()));
-
-								if (std::filesystem::exists(exePath))
-								{
-									OvTools::Utils::SystemCalls::RunProgram(exePath.string(), p_buildPath.string());
-								}
-								else
-								{
-									OVLOG_ERROR("Failed to start the game: Executable not found");
-									failed = true;
-								}
-							}
-						}
-						else
-						{
-							OVLOG_ERROR("Game executable failed to rename");
-							failed = true;
-						}
-					}
-					else
-					{
-						OVLOG_ERROR("Builder data (Dlls and executatble) failed to copy");
-						failed = true;
-					}
-				}
-				else
-				{
-					OVLOG_ERROR(std::format(
-						"OvGame executable not found for \"{}\" configuration. Build OvGame and OvEditor in that configuration first, then try again.",
-						GetBuildTypeName(p_buildType)
-					));
-					failed = true;
-				}
-			}
-		}
-	}
-	else
-	{
-		OVLOG_ERROR("Build directory failed to create");
-		failed = true;
+		OVLOG_ERROR("Cannot build: the build tool is not registered.");
+		return;
 	}
 
-	if (failed)
+	BuildSettings settings;
+	settings.projectName = m_context.projectFile.stem().string();
+	settings.executableName = m_context.projectSettings.GetOrDefault("executable_name", std::string{ "Game" });
+	settings.configuration = ToBuildConfiguration(p_buildType);
+	settings.outputDirectory = p_buildPath;
+	settings.projectRoot = m_context.projectFolder;
+	settings.projectAssetsPath = m_context.projectAssetsPath;
+	settings.engineAssetsPath = m_context.engineAssetsPath;
+	settings.binariesPath = std::filesystem::current_path() / "Builder" / GetBuildTypeName(p_buildType);
+	settings.binaryName = "OvGame";
+	settings.startScene = m_context.projectSettings.GetOrDefault("start_scene", std::string{});
+	settings.projectSettings = ReadProjectSettingsFile(m_context.projectFile);
+
+	if (!buildTool->Build(settings, m_context.assetDatabase.get()))
 	{
-		std::filesystem::remove_all(p_buildPath);
 		OvWindowing::Dialogs::MessageBox message(
 			"Build Failure",
 			"An error occured during the building of your game.\nCheck the console for more information",
@@ -851,6 +751,57 @@ void OvEditor::Core::EditorActions::BuildAtLocation(
 			OvWindowing::Dialogs::MessageBox::EButtonLayout::OK,
 			true
 		);
+
+		return;
+	}
+
+	OVLOG_INFO("Build succeeded: " + p_buildPath.string());
+
+#if defined(_WIN32)
+	if (const std::string windowIconPath = m_context.projectSettings.GetOrDefault("window_icon", std::string{}); !windowIconPath.empty())
+	{
+		const std::filesystem::path windowIconRealPath{ GetRealPath(windowIconPath) };
+		const std::filesystem::path executablePath = p_buildPath / settings.GetExecutableFileName();
+
+		if (!std::filesystem::exists(windowIconRealPath))
+		{
+			OVLOG_WARNING(std::format("Window icon \"{}\" was not found. Keeping default executable icon.", windowIconRealPath.string()));
+		}
+		else if (OvRendering::Data::Image iconImage{ windowIconRealPath }; !iconImage || iconImage.isHDR)
+		{
+			OVLOG_WARNING(std::format("Window icon \"{}\" cannot be used for executable icons. Keeping default executable icon.", windowIconRealPath.string()));
+		}
+		else
+		{
+			const size_t iconByteCount = static_cast<size_t>(iconImage.width) * static_cast<size_t>(iconImage.height) * 4u;
+			const auto iconBytes = std::span<const uint8_t>{ static_cast<const uint8_t*>(iconImage.data), iconByteCount };
+
+			if (!OvTools::Utils::SystemCalls::SetExecutableIcon(
+				executablePath,
+				iconBytes,
+				static_cast<uint32_t>(iconImage.width),
+				static_cast<uint32_t>(iconImage.height)
+			))
+			{
+				OVLOG_WARNING("Failed to apply the executable icon. Keeping default executable icon.");
+			}
+		}
+	}
+#endif
+
+	if (p_autoRun)
+	{
+		const auto executablePath = p_buildPath / settings.GetExecutableFileName();
+		OVLOG_INFO(std::format("Launching the game at location: \"{}\"", executablePath.string()));
+
+		if (std::filesystem::exists(executablePath))
+		{
+			OvTools::Utils::SystemCalls::RunProgram(executablePath.string(), p_buildPath.string());
+		}
+		else
+		{
+			OVLOG_ERROR("Failed to start the game: executable not found.");
+		}
 	}
 }
 
@@ -884,6 +835,60 @@ void OvEditor::Core::EditorActions::ExecuteDelayedActions()
 OvEditor::Core::Context& OvEditor::Core::EditorActions::GetContext()
 {
 	return m_context;
+}
+
+void OvEditor::Core::EditorActions::SetToolHost(EditorToolHost* p_toolHost)
+{
+	m_toolHost = p_toolHost;
+}
+
+OvEditor::Core::Tools::BuildTool* OvEditor::Core::EditorActions::GetBuildTool()
+{
+	return m_toolHost
+		? m_toolHost->tools.GetToolAs<Tools::BuildTool>(std::string{ Tools::BuildTool::kToolName })
+		: nullptr;
+}
+
+bool OvEditor::Core::EditorActions::SaveEditorLayout()
+{
+	if (!m_toolHost || !m_toolHost->layouts.IsInitialized())
+	{
+		return false;
+	}
+
+	const bool saved = m_toolHost->layouts.SaveLayout(m_toolHost->layouts.GetCurrentLayoutName());
+
+	OVLOG_INFO(saved ? "Editor layout saved." : "Failed to save the editor layout.");
+
+	return saved;
+}
+
+bool OvEditor::Core::EditorActions::ReloadEditorLayout()
+{
+	if (!m_toolHost || !m_toolHost->layouts.IsInitialized())
+	{
+		return false;
+	}
+
+	const bool loaded = m_toolHost->layouts.LoadLayout(m_toolHost->layouts.GetCurrentLayoutName());
+
+	OVLOG_INFO(loaded ? "Editor layout restored." : "Failed to restore the editor layout.");
+
+	return loaded;
+}
+
+bool OvEditor::Core::EditorActions::ResetEditorLayoutToDefault()
+{
+	if (!m_toolHost || !m_toolHost->layouts.IsInitialized())
+	{
+		return false;
+	}
+
+	const bool reset = m_toolHost->layouts.ResetToDefaultLayout();
+
+	OVLOG_INFO(reset ? "Editor layout reset to default." : "Failed to reset the editor layout.");
+
+	return reset;
 }
 
 OvEditor::Core::PanelsManager& OvEditor::Core::EditorActions::GetPanelsManager()
@@ -952,6 +957,11 @@ void OvEditor::Core::EditorActions::SetEditorMode(EEditorMode p_newEditorMode)
 {
 	m_editorMode = p_newEditorMode;
 	EditorModeChangedEvent.Invoke(m_editorMode);
+
+	if (m_toolHost)
+	{
+		m_toolHost->events.Publish(PlayModeEvent{ m_editorMode != EEditorMode::EDIT });
+	}
 }
 
 void OvEditor::Core::EditorActions::StartPlaying()
@@ -1190,6 +1200,12 @@ bool OvEditor::Core::EditorActions::ApplyActorToPrefab(OvCore::ECS::Actor& p_act
 		return false;
 	}
 
+	if (!prefabInstanceRoot->IsPrefabInstance())
+	{
+		OVLOG_ERROR("Cannot apply actor \"" + p_actor.GetName() + "\" to prefab: this hierarchy has no prefab source.");
+		return false;
+	}
+
 	const std::string realPath = GetRealPath(prefabInstanceRoot->GetPrefabSource());
 
 	if (!OvCore::SceneSystem::PrefabOperations::SaveToFile(*prefabInstanceRoot, realPath))
@@ -1197,6 +1213,24 @@ bool OvEditor::Core::EditorActions::ApplyActorToPrefab(OvCore::ECS::Actor& p_act
 		OVLOG_ERROR("Failed to apply actor \"" + p_actor.GetName() + "\" to prefab: " + realPath);
 		return false;
 	}
+
+	/* The prefab now contains the instance content: instances are no longer overridden */
+	OvCore::SceneSystem::PrefabOperations::SetRootPrefabSourceAndNormalizeChildren(
+		*prefabInstanceRoot,
+		prefabInstanceRoot->GetPrefabSource()
+	);
+
+	std::vector<OvCore::ECS::Actor*> instanceActors{ prefabInstanceRoot };
+	prefabInstanceRoot->ForEachChildRecursive([&instanceActors](OvCore::ECS::Actor& p_child) {
+		instanceActors.push_back(&p_child);
+	});
+
+	for (auto* actor : instanceActors)
+	{
+		actor->ClearPrefabOverrides();
+	}
+
+	OVLOG_INFO("Applied \"" + p_actor.GetName() + "\" to prefab: " + realPath);
 
 	return true;
 }
@@ -1210,114 +1244,29 @@ bool OvEditor::Core::EditorActions::RevertActorToPrefab(OvCore::ECS::Actor& p_ac
 		return false;
 	}
 
-	const auto prefabSourcePath = prefabInstanceRoot->GetPrefabSource();
-	const auto serializedGuidsByPrefabNodeGUID =
-		GatherSerializedGuidsByPrefabNodeGUID(GetRealPath(prefabSourcePath));
+	/* Reverting means dropping every instance override, then reconciling
+	   the hierarchy with the prefab asset (Content, structure and names). */
+	std::vector<OvCore::ECS::Actor*> instanceActors{ prefabInstanceRoot };
+	prefabInstanceRoot->ForEachChildRecursive([&instanceActors](OvCore::ECS::Actor& p_child) {
+		instanceActors.push_back(&p_child);
+	});
 
-	auto* prefabTemplateRoot = InstantiatePrefab(prefabSourcePath);
-	if (!prefabTemplateRoot)
+	for (auto* actor : instanceActors)
 	{
-		return false;
+		actor->ClearPrefabOverrides();
 	}
 
-	std::vector<ActorHierarchyEntry> templateHierarchy;
-	CollectActorHierarchy(*prefabTemplateRoot, nullptr, templateHierarchy);
+	OvCore::SceneSystem::PrefabOperations::PrefabSyncOptions options;
+	options.createActor = [this]() -> OvCore::ECS::Actor& { return CreateEmptyActor(false); };
+	options.destroyActor = [](OvCore::ECS::Actor& p_obsolete) { p_obsolete.MarkAsDestroy(); };
 
-	std::vector<ActorHierarchyEntry> targetHierarchy;
-	CollectActorHierarchy(*prefabInstanceRoot, nullptr, targetHierarchy);
+	const size_t changes = OvCore::SceneSystem::PrefabOperations::SynchronizeInstance(*prefabInstanceRoot, options);
 
-	std::unordered_map<uint64_t, std::vector<OvCore::ECS::Actor*>> targetActorsByPrefabNodeGUID;
-	for (const auto& entry : targetHierarchy)
-	{
-		const uint64_t prefabNodeGUID = GetPrefabNodeGUIDOrFallback(*entry.actor);
-		targetActorsByPrefabNodeGUID[prefabNodeGUID].push_back(entry.actor);
-	}
+	OVLOG_INFO(
+		"Reverted \"" + prefabInstanceRoot->GetName() + "\" to prefab \"" +
+		prefabInstanceRoot->GetPrefabSource() + "\" (" + std::to_string(changes) + " change(s))."
+	);
 
-	std::unordered_map<OvCore::ECS::Actor*, OvCore::ECS::Actor*> templateToTarget;
-	std::unordered_set<OvCore::ECS::Actor*> usedTargetActors;
-
-	const uint64_t templateRootPrefabNodeGUID = GetPrefabNodeGUIDOrFallback(*prefabTemplateRoot);
-	prefabInstanceRoot->SetPrefabNodeGUID(templateRootPrefabNodeGUID);
-	templateToTarget[prefabTemplateRoot] = prefabInstanceRoot;
-	usedTargetActors.insert(prefabInstanceRoot);
-
-	for (size_t index = 1; index < templateHierarchy.size(); ++index)
-	{
-		auto* templateActor = templateHierarchy[index].actor;
-		const uint64_t prefabNodeGUID = GetPrefabNodeGUIDOrFallback(*templateActor);
-
-		OvCore::ECS::Actor* targetActor = FindUnusedActorWithPrefabNodeGUID(
-			prefabNodeGUID,
-			targetActorsByPrefabNodeGUID,
-			usedTargetActors
-		);
-
-		if (!targetActor)
-		{
-			targetActor = &CreateEmptyActor(false);
-		}
-
-		targetActor->SetPrefabNodeGUID(prefabNodeGUID);
-		templateToTarget[templateActor] = targetActor;
-		usedTargetActors.insert(targetActor);
-	}
-
-	std::unordered_map<uint64_t, uint64_t> templateActorGuidToInstanceGuidMap;
-	for (const auto& [templateActor, targetActor] : templateToTarget)
-	{
-		const uint64_t prefabNodeGUID = templateActor->GetPrefabNodeGUID();
-		const uint64_t targetGUID = targetActor->GetGUID();
-		templateActorGuidToInstanceGuidMap[prefabNodeGUID] = targetGUID;
-
-		if (const auto it = serializedGuidsByPrefabNodeGUID.find(prefabNodeGUID); it != serializedGuidsByPrefabNodeGUID.end())
-		{
-			templateActorGuidToInstanceGuidMap[it->second] = targetGUID;
-		}
-	}
-
-	for (const auto& entry : templateHierarchy)
-	{
-		auto* templateActor = entry.actor;
-		auto* targetActor = templateToTarget[templateActor];
-		const bool isRoot = templateActor == prefabTemplateRoot;
-
-		OverwriteActorFromPrefabTemplate(
-			*targetActor,
-			*templateActor,
-			templateActorGuidToInstanceGuidMap,
-			isRoot, /* keep root name */
-			isRoot  /* keep root local transform */
-		);
-	}
-
-	for (size_t index = 1; index < templateHierarchy.size(); ++index)
-	{
-		auto* templateActor = templateHierarchy[index].actor;
-		auto* templateParent = templateHierarchy[index].parent;
-		auto* targetActor = templateToTarget[templateActor];
-		auto* expectedParent = templateToTarget[templateParent];
-
-		if (targetActor->GetParent() != expectedParent)
-		{
-			targetActor->SetParent(*expectedParent);
-		}
-	}
-
-	for (const auto& entry : targetHierarchy)
-	{
-		auto* targetActor = entry.actor;
-		if (targetActor == prefabInstanceRoot)
-		{
-			continue;
-		}
-
-		if (!usedTargetActors.contains(targetActor))
-		{
-			targetActor->MarkAsDestroy();
-		}
-	}
-
-	prefabTemplateRoot->MarkAsDestroy();
 	SelectActor(*prefabInstanceRoot);
 
 	return true;
@@ -1362,6 +1311,11 @@ void OvEditor::Core::EditorActions::PasteActor(OvCore::ECS::Actor* p_parent)
 void OvEditor::Core::EditorActions::SelectActor(OvCore::ECS::Actor& p_target)
 {
 	EDITOR_PANEL(Panels::Inspector, "Inspector").FocusActor(p_target);
+
+	if (m_toolHost)
+	{
+		m_toolHost->events.Publish(SelectionChangedEvent{ &p_target });
+	}
 }
 
 void OvEditor::Core::EditorActions::UnselectActor()

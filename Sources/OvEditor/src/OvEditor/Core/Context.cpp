@@ -6,7 +6,9 @@
 
 #include <filesystem>
 
+#include <OvCore/AssetSystem/AssetDatabase.h>
 #include <OvCore/Global/ServiceLocator.h>
+#include <OvCore/SceneSystem/PrefabOperations.h>
 #include <OvCore/Scripting/ScriptEngine.h>
 #include <OvDebug/Assertion.h>
 #include <OvEditor/Core/Context.h>
@@ -160,6 +162,40 @@ OvEditor::Core::Context::Context(const std::filesystem::path& p_projectFolder) :
 		projectFolder,
 		Settings::EditorSettings::RegenerateScriptingProjectFilesOnStartup
 	);
+
+	/* Asset database: gives every asset a stable GUID and tracks dependencies */
+	assetDatabase = std::make_unique<OvCore::AssetSystem::AssetDatabase>(projectAssetsPath, engineAssetsPath);
+	assetDatabase->Refresh();
+
+	/* Prefabs resolve their source files through the asset roots */
+	{
+		const auto engineAssets = engineAssetsPath;
+		const auto projectAssets = projectAssetsPath;
+
+		OvCore::SceneSystem::PrefabOperations::SetAssetPathResolver(
+			[engineAssets, projectAssets](const std::string& p_path) -> std::filesystem::path
+			{
+				if (p_path.empty())
+				{
+					return {};
+				}
+
+				if (p_path.front() == ':')
+				{
+					return engineAssets / p_path.substr(1);
+				}
+
+				const std::filesystem::path path{ p_path };
+
+				if (path.is_absolute())
+				{
+					return path;
+				}
+
+				return projectAssets / path;
+			}
+		);
+	}
 
 	/* Service Locator providing */
 	ServiceLocator::Provide<OvPhysics::Core::PhysicsEngine>(*physicsEngine);

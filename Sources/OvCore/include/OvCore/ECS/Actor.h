@@ -6,8 +6,11 @@
 
 #pragma once
 
-#include <unordered_map>
+#include <functional>
 #include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 #include <OvTools/Eventing/Event.h>
 #include <OvTools/Utils/GUID.h>
@@ -15,6 +18,7 @@
 #include "OvCore/ECS/Components/AComponent.h"
 #include "OvCore/ECS/Components/CTransform.h"
 #include "OvCore/ECS/Components/Behaviour.h"
+#include "OvCore/ECS/PrefabOverride.h"
 #include "OvCore/API/ISerializable.h"
 
 namespace OvCore::ECS
@@ -137,6 +141,51 @@ namespace OvCore::ECS
 		* Returns true if this actor has a prefab node GUID assigned.
 		*/
 		bool HasPrefabNodeGUID() const;
+
+		/**
+		* Returns true if this actor is an instance of a prefab
+		*/
+		bool IsPrefabInstance() const;
+
+		/**
+		* Returns the overrides applied on top of the prefab this actor comes from.
+		* Overrides are serialized with the actor so the scene remains self-contained.
+		*/
+		const std::vector<PrefabOverride>& GetPrefabOverrides() const;
+
+		/**
+		* Replaces the overrides of this actor
+		* @param p_overrides
+		*/
+		void SetPrefabOverrides(std::vector<PrefabOverride> p_overrides);
+
+		/**
+		* Adds (or updates) an override on this actor
+		* @param p_override
+		*/
+		void AddPrefabOverride(PrefabOverride p_override);
+
+		/**
+		* Removes every override of this actor
+		*/
+		void ClearPrefabOverrides();
+
+		/**
+		* Returns true if this actor has at least one override
+		*/
+		bool HasPrefabOverrides() const;
+
+		/**
+		* Returns true if this actor comes from a scene that tracks prefab overrides.
+		* Older scenes did not store overrides: their instances are left untouched to avoid data loss.
+		*/
+		bool ArePrefabOverridesTracked() const;
+
+		/**
+		* Breaks the link between this actor and its prefab (The actor becomes a plain actor)
+		* @param p_recursive (Also unpack the children)
+		*/
+		void UnpackPrefab(bool p_recursive = true);
 
 		/**
 		* Set an actor as the parent of this actor
@@ -317,6 +366,50 @@ namespace OvCore::ECS
 		bool RemoveComponent(OvCore::ECS::Components::AComponent& p_component);
 
 		/**
+		* Try to get a component by its serialized type name (Returns nullptr on failure)
+		* @param p_typeName
+		*/
+		Components::AComponent* GetComponentByTypeName(const std::string& p_typeName) const;
+
+		/**
+		* Enables or disables the given component.
+		* Disabled components are kept, serialized and displayed, but they do not receive lifecycle calls.
+		* @param p_component
+		* @param p_enabled
+		*/
+		void SetComponentEnabled(Components::AComponent& p_component, bool p_enabled);
+
+		/**
+		* Returns true if the given component belongs to this actor and is enabled
+		* @param p_component
+		*/
+		bool IsComponentEnabled(const Components::AComponent& p_component) const;
+
+		/**
+		* Returns the number of components of this actor
+		*/
+		size_t GetComponentCount() const;
+
+		/**
+		* Calls the given callback for every component of this actor
+		* @param p_callback
+		*/
+		void ForEachComponent(const std::function<void(Components::AComponent&)>& p_callback) const;
+
+		/**
+		* Calls the given callback for every child of this actor, recursively
+		* @param p_callback
+		*/
+		void ForEachChildRecursive(const std::function<void(Actor&)>& p_callback);
+
+		/**
+		* Creates a deep copy of this actor (Components and behaviours included).
+		* The copy has no parent nor children and receives a brand new GUID.
+		* @param p_newActorID
+		*/
+		Actor* Clone(int64_t p_newActorID) const;
+
+		/**
 		* Try to get the given component (Returns nullptr on failure)
 		*/
 		template<typename T>
@@ -413,6 +506,8 @@ namespace OvCore::ECS
 		uint64_t	m_guid;
 		std::string	m_prefabSource;
 		uint64_t	m_prefabNodeGUID = 0;
+		std::vector<PrefabOverride> m_prefabOverrides;
+		bool m_prefabOverridesTracked = false;
 		bool		m_destroyed = false;
 		bool	m_sleeping = true;
 		bool	m_awaked = false;

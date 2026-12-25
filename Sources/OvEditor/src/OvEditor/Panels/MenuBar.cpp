@@ -30,6 +30,7 @@
 
 #include "OvEditor/Core/EditorActions.h"
 #include "OvEditor/Panels/AssetView.h"
+#include "OvEditor/Panels/BuildReportPanel.h"
 #include "OvEditor/Panels/Console.h"
 #include "OvEditor/Panels/MenuBar.h"
 #include "OvEditor/Panels/SceneView.h"
@@ -223,6 +224,13 @@ void OvEditor::Panels::MenuBar::CreateBuildMenu()
 	buildMenu.CreateWidget<MenuItem>("Build game and run").ClickedEvent			+=	EDITOR_BIND(Build, true, false);
 	buildMenu.CreateWidget<Visual::Separator>();
 	buildMenu.CreateWidget<MenuItem>("Temporary build").ClickedEvent			+=	EDITOR_BIND(Build, true, true);
+	buildMenu.CreateWidget<Visual::Separator>();
+	buildMenu.CreateWidget<MenuItem>("Open build report").ClickedEvent		+=	[] {
+		auto& buildReport = EDITOR_PANEL(Panels::BuildReportPanel, "Build Report");
+		buildReport.Open();
+		buildReport.Focus();
+		buildReport.Refresh();
+	};
 }
 
 void OvEditor::Panels::MenuBar::CreateWindowMenu()
@@ -269,7 +277,11 @@ void OvEditor::Panels::MenuBar::CreateSettingsMenu()
 void OvEditor::Panels::MenuBar::CreateLayoutMenu() 
 {
 	auto& layoutMenu = CreateWidget<MenuList>("Layout");
-	layoutMenu.CreateWidget<MenuItem>("Reset").ClickedEvent += EDITOR_BIND(ResetLayout);
+	layoutMenu.CreateWidget<MenuItem>("Save current layout").ClickedEvent += EDITOR_BIND(SaveEditorLayout);
+	layoutMenu.CreateWidget<MenuItem>("Restore saved layout").ClickedEvent += EDITOR_BIND(ReloadEditorLayout);
+	layoutMenu.CreateWidget<Visual::Separator>();
+	layoutMenu.CreateWidget<MenuItem>("Reset to default").ClickedEvent += EDITOR_BIND(ResetEditorLayoutToDefault);
+	layoutMenu.CreateWidget<MenuItem>("Reset (Legacy)").ClickedEvent += EDITOR_BIND(ResetLayout);
 }
 
 void OvEditor::Panels::MenuBar::CreateHelpMenu()

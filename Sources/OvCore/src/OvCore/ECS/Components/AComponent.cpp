@@ -11,6 +11,11 @@ OvCore::ECS::Components::AComponent::AComponent(ECS::Actor& p_owner) : owner(p_o
 {
 }
 
+bool OvCore::ECS::Components::AComponent::IsEnabled() const
+{
+	return m_enabled;
+}
+
 OvCore::ECS::Components::AComponent::~AComponent()
 {
 	if (owner.IsActive())

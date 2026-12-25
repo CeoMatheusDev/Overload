@@ -123,8 +123,22 @@ namespace OvCore::ECS::Components
 		*/
 		virtual std::string GetTypeName() = 0;
 
+		/**
+		* Returns true if the component is enabled.
+		* A disabled component still exists and is still serialized, but it does not receive updates.
+		*/
+		bool IsEnabled() const;
+
 	public:
 		ECS::Actor& owner;
+
+	protected:
+		/**
+		* Enabled state of the component (Managed by the owner actor)
+		*/
+		bool m_enabled = true;
+
+		friend class ECS::Actor;
 	};
 
 	template<typename T>

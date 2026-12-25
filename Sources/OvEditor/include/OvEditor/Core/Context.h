@@ -28,6 +28,8 @@
 #include <OvWindowing/Context/Device.h>
 #include <OvWindowing/Inputs/InputManager.h>
 
+#include <OvCore/AssetSystem/AssetDatabase.h>
+
 namespace OvEditor::Core
 {
 	/**
@@ -87,6 +89,8 @@ namespace OvEditor::Core
 		std::unique_ptr<OvEditor::Core::EditorResources> editorResources;
 
 		std::unique_ptr<OvCore::Scripting::ScriptEngine> scriptEngine;
+
+		std::unique_ptr<OvCore::AssetSystem::AssetDatabase> assetDatabase;
 
 		OvCore::SceneSystem::SceneManager sceneManager;
 

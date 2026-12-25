@@ -122,6 +122,12 @@ namespace OvUI::Core
 		void ResetLayout(const std::string & p_config) const;
 
 		/**
+		* Save the current UI layout into the given file
+		* @param p_path
+		*/
+		void SaveLayout(const std::string& p_path) const;
+
+		/**
 		* Enable or disable mouse input in ImGui.
 		* Typically disabled when the cursor is locked during gameplay.
 		* @param p_value

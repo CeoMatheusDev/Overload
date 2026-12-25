@@ -8,13 +8,23 @@
 
 #include <memory>
 
+#include <OvEditor/Core/CommandStack.h>
 #include <OvEditor/Core/Context.h>
 #include <OvEditor/Core/EditorActions.h>
+#include <OvEditor/Core/EditorEventBus.h>
+#include <OvEditor/Core/EditorToolHost.h>
+#include <OvEditor/Core/EditorToolRegistry.h>
+#include <OvEditor/Core/LayoutManager.h>
 #include <OvEditor/Core/PanelsManager.h>
 #include <OvEditor/Panels/AView.h>
 #include <OvEditor/Panels/ItemPicker.h>
 #include <OvRendering/Entities/Camera.h>
 #include <OvUI/Modules/Canvas.h>
+
+namespace OvEditor::Panels
+{
+	class BuildReportPanel;
+}
 
 namespace OvEditor::Core
 {
@@ -99,12 +109,44 @@ namespace OvEditor::Core
 		*/
 		void PostUpdate();
 
+		/**
+		* Returns the editor event bus (Used by tools and panels to talk to each other)
+		*/
+		EditorEventBus& GetEventBus();
+
+		/**
+		* Returns the undo/redo command stack
+		*/
+		CommandStack& GetCommandStack();
+
+		/**
+		* Returns the registry holding every editor tool
+		*/
+		EditorToolRegistry& GetToolRegistry();
+
+		/**
+		* Returns the layout manager
+		*/
+		LayoutManager& GetLayoutManager();
+
+	private:
+		/**
+		* Registers the tools and connects them to the editor services
+		*/
+		void SetupTools();
+
 	private:
 		uint64_t m_elapsedFrames = 0;
 		OvUI::Modules::Canvas m_canvas;
 		OvEditor::Core::Context& m_context;
 		OvEditor::Core::PanelsManager m_panelsManager;
 		OvEditor::Core::EditorActions m_editorActions;
+		EditorEventBus m_eventBus;
+		CommandStack m_commandStack;
+		EditorToolRegistry m_toolRegistry;
+		LayoutManager m_layoutManager;
+		std::unique_ptr<EditorToolHost> m_toolHost;
+		Panels::BuildReportPanel* m_buildReportPanel = nullptr;
 		OvTools::Utils::OptRef<Panels::AView> m_lastFocusedView;
 		std::unique_ptr<OvEditor::Panels::ItemPicker> m_itemPicker;
 	};

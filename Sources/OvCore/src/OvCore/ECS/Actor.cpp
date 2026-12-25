@@ -8,7 +8,10 @@
 
 #include <tinyxml2.h>
 
+#include <OvDebug/Logger.h>
 #include <OvCore/ECS/Actor.h>
+#include <OvCore/ECS/ComponentRegistry.h>
+#include <OvCore/ECS/PrefabOverride.h>
 #include <OvCore/ECS/Components/CAmbientBoxLight.h>
 #include <OvCore/ECS/Components/CAmbientSphereLight.h>
 #include <OvCore/ECS/Components/CAudioListener.h>
@@ -28,26 +31,17 @@
 
 #include <iostream>
 
-namespace
-{
-	template<typename T>
-	bool IsType(const std::string_view p_typeName)
-	{
-		return p_typeName == OvCore::ECS::Components::ComponentTraits<T>::Name;
-	}
-}
-
 OvTools::Eventing::Event<OvCore::ECS::Actor&> OvCore::ECS::Actor::DestroyedEvent;
 OvTools::Eventing::Event<OvCore::ECS::Actor&> OvCore::ECS::Actor::CreatedEvent;
 OvTools::Eventing::Event<OvCore::ECS::Actor&, OvCore::ECS::Actor&> OvCore::ECS::Actor::AttachEvent;
 OvTools::Eventing::Event<OvCore::ECS::Actor&> OvCore::ECS::Actor::DettachEvent;
 
 OvCore::ECS::Actor::Actor(int64_t p_actorID, const std::string & p_name, const std::string & p_tag, bool& p_playing) :
-	m_actorID(p_actorID),
-	m_guid(OvTools::Utils::GenerateGUID()),
 	m_name(p_name),
 	m_tag(p_tag),
 	m_playing(p_playing),
+	m_actorID(p_actorID),
+	m_guid(OvTools::Utils::GenerateGUID()),
 	transform(AddComponent<Components::CTransform>())
 {
 	CreatedEvent.Invoke(*this);
@@ -177,8 +171,80 @@ bool OvCore::ECS::Actor::HasPrefabNodeGUID() const
 	return m_prefabNodeGUID != 0;
 }
 
+bool OvCore::ECS::Actor::IsPrefabInstance() const
+{
+	return HasPrefabSource();
+}
+
+const std::vector<OvCore::ECS::PrefabOverride>& OvCore::ECS::Actor::GetPrefabOverrides() const
+{
+	return m_prefabOverrides;
+}
+
+void OvCore::ECS::Actor::SetPrefabOverrides(std::vector<PrefabOverride> p_overrides)
+{
+	m_prefabOverrides = std::move(p_overrides);
+	m_prefabOverridesTracked = true;
+}
+
+void OvCore::ECS::Actor::AddPrefabOverride(PrefabOverride p_override)
+{
+	for (auto& existing : m_prefabOverrides)
+	{
+		if (TargetsSameProperty(existing, p_override))
+		{
+			existing.value = std::move(p_override.value);
+			existing.type = p_override.type;
+			return;
+		}
+	}
+
+	m_prefabOverrides.push_back(std::move(p_override));
+}
+
+void OvCore::ECS::Actor::ClearPrefabOverrides()
+{
+	m_prefabOverrides.clear();
+	m_prefabOverridesTracked = true;
+}
+
+bool OvCore::ECS::Actor::HasPrefabOverrides() const
+{
+	return !m_prefabOverrides.empty();
+}
+
+bool OvCore::ECS::Actor::ArePrefabOverridesTracked() const
+{
+	return m_prefabOverridesTracked;
+}
+
+void OvCore::ECS::Actor::UnpackPrefab(bool p_recursive)
+{
+	SetPrefabSource({});
+	SetPrefabNodeGUID(0);
+	ClearPrefabOverrides();
+
+	if (p_recursive)
+	{
+		for (auto* child : m_children)
+		{
+			child->UnpackPrefab(true);
+		}
+	}
+}
+
 void OvCore::ECS::Actor::SetParent(Actor& p_parent)
 {
+	if (&p_parent == this || IsDescendantOf(&p_parent))
+	{
+		OVLOG_ERROR(
+			"Actor \"" + m_name + "\" cannot be parented to \"" + p_parent.GetName() +
+			"\": this would create a cycle in the actor hierarchy."
+		);
+
+		return;
+	}
+
 	DetachFromParent();
 
 	/* Define the given parent as the new parent */
@@ -292,32 +358,32 @@ void OvCore::ECS::Actor::SetSleeping(bool p_sleeping)
 void OvCore::ECS::Actor::OnAwake()
 {
 	m_awaked = true;
-	std::for_each(m_components.begin(), m_components.end(), [](auto element) { element->OnAwake(); });
+	std::for_each(m_components.begin(), m_components.end(), [](auto element) { if (element->IsEnabled()) element->OnAwake(); });
 	std::for_each(m_behaviours.begin(), m_behaviours.end(), [](auto & element) { element.second.OnAwake(); });
 }
 
 void OvCore::ECS::Actor::OnStart()
 {
 	m_started = true;
-	std::for_each(m_components.begin(), m_components.end(), [](auto element) { element->OnStart(); });
+	std::for_each(m_components.begin(), m_components.end(), [](auto element) { if (element->IsEnabled()) element->OnStart(); });
 	std::for_each(m_behaviours.begin(), m_behaviours.end(), [](auto & element) { element.second.OnStart(); });
 }
 
 void OvCore::ECS::Actor::OnEnable()
 {
-	std::for_each(m_components.begin(), m_components.end(), [](auto element) { element->OnEnable(); });
+	std::for_each(m_components.begin(), m_components.end(), [](auto element) { if (element->IsEnabled()) element->OnEnable(); });
 	std::for_each(m_behaviours.begin(), m_behaviours.end(), [](auto & element) { element.second.OnEnable(); });
 }
 
 void OvCore::ECS::Actor::OnDisable()
 {
-	std::for_each(m_components.begin(), m_components.end(), [](auto element) { element->OnDisable(); });
+	std::for_each(m_components.begin(), m_components.end(), [](auto element) { if (element->IsEnabled()) element->OnDisable(); });
 	std::for_each(m_behaviours.begin(), m_behaviours.end(), [](auto & element) { element.second.OnDisable(); });
 }
 
 void OvCore::ECS::Actor::OnDestroy()
 {
-	std::for_each(m_components.begin(), m_components.end(), [](auto element) { element->OnDestroy(); });
+	std::for_each(m_components.begin(), m_components.end(), [](auto element) { if (element->IsEnabled()) element->OnDestroy(); });
 	std::for_each(m_behaviours.begin(), m_behaviours.end(), [](auto & element) { element.second.OnDestroy(); });
 }
 
@@ -325,7 +391,7 @@ void OvCore::ECS::Actor::OnUpdate(float p_deltaTime)
 {
 	if (IsActive())
 	{
-		std::for_each(m_components.begin(), m_components.end(), [&](auto element) { element->OnUpdate(p_deltaTime); });
+		std::for_each(m_components.begin(), m_components.end(), [&](auto element) { if (element->IsEnabled()) element->OnUpdate(p_deltaTime); });
 		std::for_each(m_behaviours.begin(), m_behaviours.end(), [&](auto & element) { element.second.OnUpdate(p_deltaTime); });
 	}
 }
@@ -334,7 +400,7 @@ void OvCore::ECS::Actor::OnFixedUpdate(float p_deltaTime)
 {
 	if (IsActive())
 	{
-		std::for_each(m_components.begin(), m_components.end(), [&](auto element) { element->OnFixedUpdate(p_deltaTime); });
+		std::for_each(m_components.begin(), m_components.end(), [&](auto element) { if (element->IsEnabled()) element->OnFixedUpdate(p_deltaTime); });
 		std::for_each(m_behaviours.begin(), m_behaviours.end(), [&](auto & element) { element.second.OnFixedUpdate(p_deltaTime); });
 	}
 }
@@ -343,44 +409,44 @@ void OvCore::ECS::Actor::OnLateUpdate(float p_deltaTime)
 {
 	if (IsActive())
 	{
-		std::for_each(m_components.begin(), m_components.end(), [&](auto element) { element->OnLateUpdate(p_deltaTime); });
+		std::for_each(m_components.begin(), m_components.end(), [&](auto element) { if (element->IsEnabled()) element->OnLateUpdate(p_deltaTime); });
 		std::for_each(m_behaviours.begin(), m_behaviours.end(), [&](auto & element) { element.second.OnLateUpdate(p_deltaTime); });
 	}
 }
 
 void OvCore::ECS::Actor::OnCollisionEnter(Components::CPhysicalObject& p_otherObject)
 {
-	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { element->OnCollisionEnter(p_otherObject); });
+	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { if (element->IsEnabled()) element->OnCollisionEnter(p_otherObject); });
 	std::for_each(m_behaviours.begin(), m_behaviours.end(), [&](auto & element) { element.second.OnCollisionEnter(p_otherObject); });
 }
 
 void OvCore::ECS::Actor::OnCollisionStay(Components::CPhysicalObject& p_otherObject)
 {
-	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { element->OnCollisionStay(p_otherObject); });
+	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { if (element->IsEnabled()) element->OnCollisionStay(p_otherObject); });
 	std::for_each(m_behaviours.begin(), m_behaviours.end(), [&](auto & element) { element.second.OnCollisionStay(p_otherObject); });
 }
 
 void OvCore::ECS::Actor::OnCollisionExit(Components::CPhysicalObject& p_otherObject)
 {
-	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { element->OnCollisionExit(p_otherObject); });
+	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { if (element->IsEnabled()) element->OnCollisionExit(p_otherObject); });
 	std::for_each(m_behaviours.begin(), m_behaviours.end(), [&](auto & element) { element.second.OnCollisionExit(p_otherObject); });
 }
 
 void OvCore::ECS::Actor::OnTriggerEnter(Components::CPhysicalObject& p_otherObject)
 {
-	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { element->OnTriggerEnter(p_otherObject); });
+	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { if (element->IsEnabled()) element->OnTriggerEnter(p_otherObject); });
 	std::for_each(m_behaviours.begin(), m_behaviours.end(), [&](auto & element) { element.second.OnTriggerEnter(p_otherObject); });
 }
 
 void OvCore::ECS::Actor::OnTriggerStay(Components::CPhysicalObject& p_otherObject)
 {
-	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { element->OnTriggerStay(p_otherObject); });
+	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { if (element->IsEnabled()) element->OnTriggerStay(p_otherObject); });
 	std::for_each(m_behaviours.begin(), m_behaviours.end(), [&](auto & element) { element.second.OnTriggerStay(p_otherObject); });
 }
 
 void OvCore::ECS::Actor::OnTriggerExit(Components::CPhysicalObject& p_otherObject)
 {
-	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { element->OnTriggerExit(p_otherObject); });
+	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { if (element->IsEnabled()) element->OnTriggerExit(p_otherObject); });
 	std::for_each(m_behaviours.begin(), m_behaviours.end(), [&](auto & element) { element.second.OnTriggerExit(p_otherObject); });
 }
 
@@ -404,18 +470,143 @@ std::vector<std::shared_ptr<OvCore::ECS::Components::AComponent>>& OvCore::ECS::
 	return m_components;
 }
 
+OvCore::ECS::Components::AComponent* OvCore::ECS::Actor::GetComponentByTypeName(const std::string& p_typeName) const
+{
+	for (const auto& component : m_components)
+	{
+		if (component && component->GetTypeName() == p_typeName)
+		{
+			return component.get();
+		}
+	}
+
+	return nullptr;
+}
+
+void OvCore::ECS::Actor::SetComponentEnabled(Components::AComponent& p_component, bool p_enabled)
+{
+	for (auto& component : m_components)
+	{
+		if (component.get() != &p_component)
+		{
+			continue;
+		}
+
+		if (component->m_enabled == p_enabled)
+		{
+			return;
+		}
+
+		component->m_enabled = p_enabled;
+
+		if (m_playing && !m_sleeping && IsActive())
+		{
+			if (p_enabled)
+			{
+				component->OnEnable();
+
+				if (m_started)
+				{
+					component->OnStart();
+				}
+			}
+			else
+			{
+				component->OnDisable();
+			}
+		}
+
+		return;
+	}
+
+	OVLOG_WARNING("Actor \"" + m_name + "\": cannot toggle a component that does not belong to this actor.");
+}
+
+bool OvCore::ECS::Actor::IsComponentEnabled(const Components::AComponent& p_component) const
+{
+	return p_component.m_enabled;
+}
+
+size_t OvCore::ECS::Actor::GetComponentCount() const
+{
+	return m_components.size();
+}
+
+void OvCore::ECS::Actor::ForEachComponent(const std::function<void(Components::AComponent&)>& p_callback) const
+{
+	for (const auto& component : m_components)
+	{
+		if (component && p_callback)
+		{
+			p_callback(*component);
+		}
+	}
+}
+
+void OvCore::ECS::Actor::ForEachChildRecursive(const std::function<void(Actor&)>& p_callback)
+{
+	for (auto* child : m_children)
+	{
+		if (!child)
+		{
+			continue;
+		}
+
+		if (p_callback)
+		{
+			p_callback(*child);
+		}
+
+		child->ForEachChildRecursive(p_callback);
+	}
+}
+
+OvCore::ECS::Actor* OvCore::ECS::Actor::Clone(int64_t p_newActorID) const
+{
+	tinyxml2::XMLDocument document;
+
+	auto* root = document.NewElement("root");
+	document.InsertFirstChild(root);
+
+	const_cast<Actor*>(this)->OnSerialize(document, root);
+
+	const auto* actorNode = root->FirstChildElement("actor");
+
+	if (!actorNode)
+	{
+		OVLOG_ERROR("Failed to clone actor \"" + m_name + "\": serialization failed.");
+		return nullptr;
+	}
+
+	auto* clone = new Actor(p_newActorID, m_name, m_tag, m_playing);
+	clone->OnDeserialize(document, const_cast<tinyxml2::XMLElement*>(actorNode));
+
+	clone->DetachFromParent();
+	clone->SetID(p_newActorID);
+	clone->SetGUID(OvTools::Utils::GenerateGUID());
+	clone->SetName(m_name);
+
+	return clone;
+}
+
 OvCore::ECS::Components::Behaviour & OvCore::ECS::Actor::AddBehaviour(const std::string & p_name)
 {
-	m_behaviours.try_emplace(p_name, *this, p_name);
-	m_behavioursOrder.push_back(p_name);
+	const bool inserted = m_behaviours.try_emplace(p_name, *this, p_name).second;
 	Components::Behaviour& newInstance = m_behaviours.at(p_name);
-	BehaviourAddedEvent.Invoke(newInstance);
-	if (m_playing && !m_sleeping && IsActive())
+
+	if (inserted)
 	{
-		newInstance.OnAwake();
-		newInstance.OnEnable();
-		newInstance.OnStart();
+		m_behavioursOrder.push_back(p_name);
+		BehaviourAddedEvent.Invoke(newInstance);
+
+		if (m_playing && !m_sleeping && IsActive())
+		{
+			newInstance.OnAwake();
+			newInstance.OnEnable();
+			newInstance.OnStart();
+		}
 	}
+
 	return newInstance;
 }
 
@@ -516,6 +707,8 @@ void OvCore::ECS::Actor::OnSerialize(tinyxml2::XMLDocument & p_doc, tinyxml2::XM
 	OvCore::Helpers::Serializer::SerializeUInt64(p_doc, actorNode, "prefab_node_guid", m_prefabNodeGUID);
 	OvCore::Helpers::Serializer::SerializeInt64(p_doc, actorNode, "parent", m_parentID);
 
+	SerializePrefabOverrides(m_prefabOverrides, p_doc, *actorNode, IsPrefabInstance());
+
 	tinyxml2::XMLNode* componentsNode = p_doc.NewElement("components");
 	actorNode->InsertEndChild(componentsNode);
 
@@ -577,42 +770,52 @@ void OvCore::ECS::Actor::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::
 	OvCore::Helpers::Serializer::DeserializeInt64(p_doc, p_actorsRoot, "parent", m_parentID);
 
 	{
+		bool overridesWerePresent = false;
+		m_prefabOverrides = DeserializePrefabOverrides(*p_actorsRoot, &overridesWerePresent);
+
+		if (overridesWerePresent)
+		{
+			m_prefabOverridesTracked = true;
+		}
+	}
+
+	/* Components are created through the component registry, which makes the format extensible:
+	   a component type that is not registered is reported and ignored instead of corrupting the actor. */
+	{
 		tinyxml2::XMLNode* componentsRoot = p_actorsRoot->FirstChildElement("components");
+
 		if (componentsRoot)
 		{
-			tinyxml2::XMLElement* currentComponent = componentsRoot->FirstChildElement("component");
-
-			while (currentComponent)
+			for (auto* currentComponent = componentsRoot->FirstChildElement("component");
+				currentComponent;
+				currentComponent = currentComponent->NextSiblingElement("component"))
 			{
-				const std::string componentType = currentComponent->FirstChildElement("type")->GetText();
-				OvCore::ECS::Components::AComponent* component = nullptr;
+				const auto* typeElement = currentComponent->FirstChildElement("type");
 
-				using namespace OvCore::ECS::Components;
-
-				if (IsType<CTransform>(componentType)) component = &transform;
-				else if (IsType<CPhysicalBox>(componentType)) component = &AddComponent<CPhysicalBox>();
-				else if (IsType<CPhysicalSphere>(componentType)) component = &AddComponent<CPhysicalSphere>();
-				else if (IsType<CPhysicalCapsule>(componentType)) component = &AddComponent<CPhysicalCapsule>();
-				else if (IsType<CModelRenderer>(componentType)) component = &AddComponent<CModelRenderer>();
-				else if (IsType<CCamera>(componentType)) component = &AddComponent<CCamera>();
-				else if (IsType<CMaterialRenderer>(componentType)) component = &AddComponent<CMaterialRenderer>();
-				else if (IsType<CAudioSource>(componentType)) component = &AddComponent<CAudioSource>();
-				else if (IsType<CAudioListener>(componentType)) component = &AddComponent<CAudioListener>();
-				else if (IsType<CPointLight>(componentType)) component = &AddComponent<CPointLight>();
-				else if (IsType<CDirectionalLight>(componentType)) component = &AddComponent<CDirectionalLight>();
-				else if (IsType<CSpotLight>(componentType)) component = &AddComponent<CSpotLight>();
-				else if (IsType<CAmbientBoxLight>(componentType)) component = &AddComponent<CAmbientBoxLight>();
-				else if (IsType<CAmbientSphereLight>(componentType)) component = &AddComponent<CAmbientSphereLight>();
-				else if (IsType<CPostProcessStack>(componentType)) component = &AddComponent<CPostProcessStack>();
-				else if (IsType<CReflectionProbe>(componentType)) component = &AddComponent<CReflectionProbe>();
-				else if (IsType<CSkinnedMeshRenderer>(componentType)) component = &AddComponent<CSkinnedMeshRenderer>();
-
-				if (component)
+				if (!typeElement || !typeElement->GetText())
 				{
-					component->OnDeserialize(p_doc, currentComponent->FirstChildElement("data"));
+					OVLOG_WARNING("Actor \"" + m_name + "\": a component without a type was ignored.");
+					continue;
 				}
 
-				currentComponent = currentComponent->NextSiblingElement("component");
+				const std::string componentType = typeElement->GetText();
+				Components::AComponent* component = GetComponentByTypeName(componentType);
+
+				if (!component)
+				{
+					component = ComponentRegistry::Create(componentType, *this);
+				}
+
+				if (!component)
+				{
+					OVLOG_WARNING("Actor \"" + m_name + "\": unknown component type \"" + componentType + "\" was ignored.");
+					continue;
+				}
+
+				if (const auto* data = currentComponent->FirstChildElement("data"))
+				{
+					component->OnDeserialize(p_doc, const_cast<tinyxml2::XMLElement*>(data));
+				}
 			}
 		}
 	}
@@ -622,16 +825,24 @@ void OvCore::ECS::Actor::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::
 
 		if (behavioursRoot)
 		{
-			tinyxml2::XMLElement* currentBehaviour = behavioursRoot->FirstChildElement("behaviour");
-
-			while (currentBehaviour)
+			for (auto* currentBehaviour = behavioursRoot->FirstChildElement("behaviour");
+				currentBehaviour;
+				currentBehaviour = currentBehaviour->NextSiblingElement("behaviour"))
 			{
-				std::string behaviourType = currentBehaviour->FirstChildElement("type")->GetText();
+				const auto* typeElement = currentBehaviour->FirstChildElement("type");
 
-				auto& behaviour = AddBehaviour(behaviourType);
-				behaviour.OnDeserialize(p_doc, currentBehaviour->FirstChildElement("data"));
+				if (!typeElement || !typeElement->GetText())
+				{
+					OVLOG_WARNING("Actor \"" + m_name + "\": a behaviour without a type was ignored.");
+					continue;
+				}
 
-				currentBehaviour = currentBehaviour->NextSiblingElement("behaviour");
+				auto& behaviour = AddBehaviour(typeElement->GetText());
+
+				if (const auto* data = currentBehaviour->FirstChildElement("data"))
+				{
+					behaviour.OnDeserialize(p_doc, const_cast<tinyxml2::XMLElement*>(data));
+				}
 			}
 		}
 	}

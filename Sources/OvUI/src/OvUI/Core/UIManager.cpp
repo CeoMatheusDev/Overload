@@ -193,6 +193,11 @@ void OvUI::Core::UIManager::ResetLayout(const std::string& p_config) const
 	ImGui::LoadIniSettingsFromDisk(p_config.c_str());
 }
 
+void OvUI::Core::UIManager::SaveLayout(const std::string& p_path) const
+{
+	ImGui::SaveIniSettingsToDisk(p_path.c_str());
+}
+
 bool OvUI::Core::UIManager::IsDockingEnabled() const
 {
 	return m_dockingState;

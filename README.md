@@ -61,6 +61,8 @@ Overload pillars are:
 Check out our [issues](https://github.com/Overload-Technologies/Overload/issues) and [pull requests](https://github.com/Overload-Technologies/Overload/pulls) to learn more about what's coming next!
 
 # Documentation
+- [Runtime & editor systems](Docs/RuntimeSystems.md): actors, assets, prefabs, editor tools and the build pipeline.
+
 Check-out Overload's [documentation](https://github.com/Overload-Technologies/Overload/wiki) to find **sample projects**, **tutorials** & the **scripting API**!
 
 # Getting Started
@@ -112,7 +114,10 @@ We designed theses libraries with reusability in mind. They are highly modular a
 - `OvRendering`: Rendering engine, built around [BareGL](https://github.com/adriengivry/baregl).
 - `OvWindowing`: Handles inputs and windows using [GLFW](https://github.com/glfw/glfw).
 - `OvUI`: Widget-based UI, leveraging [ImGui](https://github.com/ocornut/imgui) under the hood.
-- `OvCore`: Component-based scene system, scripting, and resource management.
+- `OvCore`: Component-based scene system, scripting, resource management, asset database, prefab system and build pipeline.
+
+The actor model, asset database, prefabs, editor architecture and build pipeline are documented in
+[`Docs/RuntimeSystems.md`](Docs/RuntimeSystems.md).
 
 ## Overload Applications
 Overload applications use the Overload SDK to operate.
