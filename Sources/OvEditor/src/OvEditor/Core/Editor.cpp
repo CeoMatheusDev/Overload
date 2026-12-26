@@ -381,17 +381,23 @@ void OvEditor::Core::Editor::UpdateCurrentEditorMode(float p_deltaTime)
 void OvEditor::Core::Editor::UpdatePlayMode(float p_deltaTime)
 {
 	auto currentScene = m_context.sceneManager.GetCurrentScene();
-	bool simulationApplied = false;
+	std::uint32_t simulationStepCount = 0;
 
 	{
 		ZoneScopedN("Physics Update");
-		simulationApplied = m_context.physicsEngine->Update(p_deltaTime);
+		simulationStepCount = m_context.physicsEngine->Update(p_deltaTime);
 	}
 
-	if (simulationApplied)
+	if (simulationStepCount > 0)
 	{
 		ZoneScopedN("Fixed Update");
-		currentScene->FixedUpdate(p_deltaTime);
+
+		/* The physics simulated as many fixed steps as the frame time required, so must the
+		 * fixed update: every call is given the fixed time step instead of the frame time */
+		const float fixedDeltaTime = m_context.physicsEngine->GetFixedTimeStep();
+
+		for (auto remainingSteps = simulationStepCount; remainingSteps > 0; --remainingSteps)
+			currentScene->FixedUpdate(fixedDeltaTime);
 	}
 
 	{

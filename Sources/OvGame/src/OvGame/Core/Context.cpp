@@ -147,7 +147,15 @@ OvGame::Core::Context::Context() :
 	audioEngine = std::make_unique<OvAudio::Core::AudioEngine>();
 
 	/* Physics engine */
-	physicsEngine = std::make_unique<OvPhysics::Core::PhysicsEngine>(OvPhysics::Settings::PhysicsSettings{ {0.0f, projectSettings.Get<float>("gravity"), 0.0f } });
+	const int physicsFrequency = projectSettings.GetOrDefault<int>("physics_frequency", 60);
+
+	physicsEngine = std::make_unique<OvPhysics::Core::PhysicsEngine>(OvPhysics::Settings::PhysicsSettings{
+		{ 0.0f, projectSettings.Get<float>("gravity"), 0.0f },
+		OvPhysics::Settings::CollisionMatrix::FromString(
+			projectSettings.GetOrDefault<std::string>("collision_matrix", OvPhysics::Settings::CollisionMatrix{}.ToString())
+		),
+		1.0f / static_cast<float>(physicsFrequency > 0 ? physicsFrequency : 60)
+	});
 
 	/* Scripting */
 	scriptEngine = std::make_unique<OvCore::Scripting::ScriptEngine>(

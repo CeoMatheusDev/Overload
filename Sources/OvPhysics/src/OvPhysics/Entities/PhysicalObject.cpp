@@ -17,6 +17,7 @@ using namespace OvPhysics::Tools;
 using namespace OvPhysics::Settings;
 
 physx::PxPhysics* OvPhysics::Entities::PhysicalObject::s_physics = nullptr;
+OvPhysics::Settings::CollisionMatrix OvPhysics::Entities::PhysicalObject::s_collisionMatrix;
 
 OvTools::Eventing::Event<OvPhysics::Entities::PhysicalObject&>	OvPhysics::Entities::PhysicalObject::CreatedEvent;
 OvTools::Eventing::Event<OvPhysics::Entities::PhysicalObject&>	OvPhysics::Entities::PhysicalObject::DestroyedEvent;
@@ -37,6 +38,10 @@ OvPhysics::Entities::PhysicalObject::PhysicalObject(OvMaths::FTransform& p_trans
 
 OvPhysics::Entities::PhysicalObject::~PhysicalObject()
 {
+	/* Lets the physics engine know that the object is being destroyed, and that its listeners
+	 * cannot be safely invoked anymore (see PhysicsEngine::Unconsider) */
+	m_destroying = true;
+
 	DestroyBody();
 	PhysicalObject::DestroyedEvent.Invoke(*this);
 
@@ -138,6 +143,11 @@ bool OvPhysics::Entities::PhysicalObject::IsStatic() const
 OvPhysics::Entities::PhysicalObject::EActivationState OvPhysics::Entities::PhysicalObject::GetActivationState() const
 {
 	return m_activationState;
+}
+
+std::uint32_t OvPhysics::Entities::PhysicalObject::GetLayer() const
+{
+	return m_layer;
 }
 
 OvMaths::FTransform& OvPhysics::Entities::PhysicalObject::GetTransform()
@@ -273,6 +283,12 @@ void OvPhysics::Entities::PhysicalObject::SetActivationState(EActivationState p_
 	}
 }
 
+void OvPhysics::Entities::PhysicalObject::SetLayer(std::uint32_t p_layer)
+{
+	m_layer = std::min(p_layer, Settings::CollisionMatrix::kMaxLayers - 1);
+	ApplyCollisionFilter();
+}
+
 void OvPhysics::Entities::PhysicalObject::SetEnabled(bool p_enabled)
 {
 	m_enabled = p_enabled;
@@ -318,9 +334,20 @@ void OvPhysics::Entities::PhysicalObject::UpdateFTransform()
 {
 	if (m_actor && !m_kinematic)
 	{
+		/* PhysX works with world transforms, so the result is written back the same way. Writing
+		 * it as a local transform would shift any physical object that has a parent. */
 		const physx::PxTransform& result = m_actor->getGlobalPose();
-		m_transform->SetLocalPosition(Conversion::ToOvVector3(result.p));
-		m_transform->SetLocalRotation(Conversion::ToOvQuaternion(result.q));
+
+		if (m_transform->HasParent())
+		{
+			m_transform->SetWorldPosition(Conversion::ToOvVector3(result.p));
+			m_transform->SetWorldRotation(Conversion::ToOvQuaternion(result.q));
+		}
+		else
+		{
+			m_transform->SetLocalPosition(Conversion::ToOvVector3(result.p));
+			m_transform->SetLocalRotation(Conversion::ToOvQuaternion(result.q));
+		}
 
 		ApplyVelocityFactors();
 	}
@@ -378,6 +405,29 @@ void OvPhysics::Entities::PhysicalObject::ApplyVelocityFactors()
 	m_body->setAngularVelocity(angularVelocity, false);
 }
 
+/*
+* PhysX decides whether two shapes interact through their simulation filter data. The first
+* word holds the layer of the shape (as a single bit) and the second one the mask of every
+* layer it is allowed to collide with, taken from the collision matrix of the engine. The
+* filter shader only has to check both words to know if a pair is allowed.
+*/
+void OvPhysics::Entities::PhysicalObject::ApplyCollisionFilter()
+{
+	if (!m_shape)
+		return;
+
+	const std::uint32_t layer = std::min(m_layer, Settings::CollisionMatrix::kMaxLayers - 1);
+
+	physx::PxFilterData filterData;
+	filterData.word0 = 1u << layer;
+	filterData.word1 = s_collisionMatrix.GetCollisionMask(layer);
+	filterData.word2 = 0;
+	filterData.word3 = 0;
+
+	m_shape->setSimulationFilterData(filterData);
+	m_shape->setQueryFilterData(filterData);
+}
+
 void OvPhysics::Entities::PhysicalObject::Consider()
 {
 	if (!m_considered && m_actor)
@@ -426,6 +476,13 @@ void OvPhysics::Entities::PhysicalObject::CreateBody(const Settings::BodySetting
 	m_material->setFrictionCombineMode(physx::PxCombineMode::eAVERAGE);
 	m_material->setRestitutionCombineMode(physx::PxCombineMode::eAVERAGE);
 
+	/* The shapes are created from the size of the object, and then scaled using the scale of
+	 * the transform. Keeping the current scale here makes sure that recreating a body (mass,
+	 * kinematic, ...) does not reset the shape to its unscaled geometry */
+	const OvMaths::FVector3 worldScale = m_transform->GetWorldScale();
+	m_scale = { std::abs(worldScale.x), std::abs(worldScale.y), std::abs(worldScale.z) };
+	m_previousScale = worldScale;
+
 	CreateShape();
 
 	if (!m_shape)
@@ -435,6 +492,9 @@ void OvPhysics::Entities::PhysicalObject::CreateBody(const Settings::BodySetting
 		m_material = nullptr;
 		return;
 	}
+
+	UpdateShapeGeometry();
+	ApplyCollisionFilter();
 
 	const physx::PxTransform pose = Conversion::ToPxTransform(*m_transform);
 

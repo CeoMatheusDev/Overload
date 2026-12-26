@@ -4,9 +4,12 @@
 * @licence: MIT
 */
 
+#include <cstdint>
+
 #include <OvUI/Widgets/Texts/Text.h>
 #include <OvUI/Panels/PanelWindow.h>
 
+#include <OvPhysics/Settings/CollisionMatrix.h>
 #include <OvTools/Filesystem/IniFile.h>
 
 namespace OvEditor::Panels
@@ -48,6 +51,22 @@ namespace OvEditor::Panels
 		}
 
 	private:
+		/**
+		* Returns the collision matrix stored in the project settings
+		*/
+		OvPhysics::Settings::CollisionMatrix GetCollisionMatrix() const;
+
+		/**
+		* Defines if two collision layers should interact, and stores the new matrix in the
+		* project settings
+		* @param p_layerA
+		* @param p_layerB
+		* @param p_enabled
+		*/
+		void SetLayerCollision(std::uint32_t p_layerA, std::uint32_t p_layerB, bool p_enabled);
+
+	private:
 		OvTools::Filesystem::IniFile& m_projectFile;
+		int m_editedLayer = 0;
 	};
 }

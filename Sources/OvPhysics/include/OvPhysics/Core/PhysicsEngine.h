@@ -52,13 +52,26 @@ namespace OvPhysics::Core
 		virtual ~PhysicsEngine();
 
 		/**
-		* Simulate the physics. This method call is decomposed in 3 things:
-		* - Pre-Update (Apply FTransforms to PhysX transforms, called every Update call)
-		* - Simulation (Simulate the physics, called 60 times per seconds)
+		* Simulate the physics. The given time is accumulated and consumed using fixed steps
+		* (see Settings::PhysicsSettings::fixedTimeStep), which means that a single call can
+		* simulate the physics 0, 1 or multiple times. Each simulation step is decomposed in 3 things:
+		* - Pre-Update (Apply FTransforms to PhysX transforms)
+		* - Simulation (Simulate the physics using the fixed time step)
 		* - Post-Update (Apply the simulation results, PhysX transforms, to FTransforms)
-		* This methods returns true if the call invoked a physics simulation
+		* Returns the amount of fixed steps that have been simulated (0 if the physics did not run)
 		*/
-		bool Update(float p_deltaTime);
+		std::uint32_t Update(float p_deltaTime);
+
+		/**
+		* Returns the fixed duration (in seconds) of a single simulation step
+		*/
+		float GetFixedTimeStep() const;
+
+		/**
+		* Defines the fixed duration (in seconds) of a single simulation step
+		* @param p_fixedTimeStep
+		*/
+		void SetFixedTimeStep(float p_fixedTimeStep);
 
 		/* Casts a ray against all Physical Object in the Scene and returns information on what was hit
 		 * @param p_origin
@@ -76,6 +89,34 @@ namespace OvPhysics::Core
 		* Returns the current world gravity
 		*/
 		OvMaths::FVector3 GetGravity() const;
+
+		/**
+		* Defines which collision layers interact with each other and refilters the objects
+		* already in the scene
+		* @param p_collisionMatrix
+		*/
+		void SetCollisionMatrix(const Settings::CollisionMatrix& p_collisionMatrix);
+
+		/**
+		* Returns the current collision matrix
+		*/
+		const Settings::CollisionMatrix& GetCollisionMatrix() const;
+
+		/**
+		* Defines if two collision layers should interact and refilters the objects already in
+		* the scene
+		* @param p_layerA
+		* @param p_layerB
+		* @param p_enabled
+		*/
+		void SetLayerCollision(std::uint32_t p_layerA, std::uint32_t p_layerB, bool p_enabled);
+
+		/**
+		* Returns true if two collision layers interact
+		* @param p_layerA
+		* @param p_layerB
+		*/
+		bool IsLayerCollisionEnabled(std::uint32_t p_layerA, std::uint32_t p_layerB) const;
 
 		/* PxSimulationEventCallback */
 		void onConstraintBreak(physx::PxConstraintInfo* p_constraints, physx::PxU32 p_count) override;
@@ -101,6 +142,20 @@ namespace OvPhysics::Core
 
 		void TriggerStayEvents();
 
+		/**
+		* Reapplies the collision filters of every physical object and forces PhysX to re-filter
+		* the pairs they are part of
+		*/
+		void RefilterPhysicalObjects();
+
+		/**
+		* Removes every pending trigger contact involving the given physical object
+		* @param p_object
+		* @param p_notify Defines if the TriggerStop events should be invoked (must be false
+		* when the object is being destroyed, since it cannot be safely handled by its listeners)
+		*/
+		void ClearTriggerContacts(Entities::PhysicalObject& p_object, bool p_notify);
+
 		static physx::PxFilterFlags SimulationFilterShader(
 			physx::PxFilterObjectAttributes p_attributes0, physx::PxFilterData p_filterData0,
 			physx::PxFilterObjectAttributes p_attributes1, physx::PxFilterData p_filterData1,
@@ -125,5 +180,13 @@ namespace OvPhysics::Core
 		std::map<std::pair<std::uintptr_t, std::uintptr_t>, TriggerContact> m_triggerEvents;
 		std::vector<std::reference_wrapper<Entities::PhysicalObject>> m_physicalObjects;
 		std::uint32_t m_currentFrame = 0;
+
+		/* Collision layers */
+		Settings::CollisionMatrix m_collisionMatrix;
+
+		/* Fixed time step simulation */
+		float m_fixedTimeStep = 1.0f / 60.0f;
+		std::uint32_t m_maxSubSteps = 8;
+		float m_accumulator = 0.0f;
 	};
 }

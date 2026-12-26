@@ -96,6 +96,11 @@ OvPhysics::Entities::PhysicalObject::EActivationState OvCore::ECS::Components::C
 	return m_physicalObject->GetActivationState();
 }
 
+std::uint32_t OvCore::ECS::Components::CPhysicalObject::GetLayer() const
+{
+	return m_physicalObject->GetLayer();
+}
+
 void OvCore::ECS::Components::CPhysicalObject::SetMass(float p_mass)
 {
 	m_physicalObject->SetMass(p_mass);
@@ -146,6 +151,11 @@ void OvCore::ECS::Components::CPhysicalObject::SetActivationState(OvPhysics::Ent
 	m_physicalObject->SetActivationState(p_state);
 }
 
+void OvCore::ECS::Components::CPhysicalObject::SetLayer(std::uint32_t p_layer)
+{
+	m_physicalObject->SetLayer(p_layer);
+}
+
 void OvCore::ECS::Components::CPhysicalObject::OnSerialize(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node)
 {
 	Helpers::Serializer::SerializeBoolean(p_doc, p_node, "is_trigger", IsTrigger());
@@ -156,6 +166,7 @@ void OvCore::ECS::Components::CPhysicalObject::OnSerialize(tinyxml2::XMLDocument
 	Helpers::Serializer::SerializeVec3(p_doc, p_node, "linear_factor", GetLinearFactor());
 	Helpers::Serializer::SerializeVec3(p_doc, p_node, "angular_factor", GetAngularFactor());
 	Helpers::Serializer::SerializeInt(p_doc, p_node, "collision_mode", static_cast<int>(GetCollisionDetectionMode()));
+	Helpers::Serializer::SerializeInt(p_doc, p_node, "layer", static_cast<int>(GetLayer()));
 }
 
 void OvCore::ECS::Components::CPhysicalObject::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node)
@@ -168,6 +179,10 @@ void OvCore::ECS::Components::CPhysicalObject::OnDeserialize(tinyxml2::XMLDocume
 	SetLinearFactor(Helpers::Serializer::DeserializeVec3(p_doc, p_node, "linear_factor"));
 	SetAngularFactor(Helpers::Serializer::DeserializeVec3(p_doc, p_node, "angular_factor"));
 	SetCollisionDetectionMode(static_cast<OvPhysics::Entities::PhysicalObject::ECollisionDetectionMode>(Helpers::Serializer::DeserializeInt(p_doc, p_node, "collision_mode")));
+	/* Scenes created before the collision layers do not have the "layer" element */
+	int layer = 0;
+	Helpers::Serializer::DeserializeInt(p_doc, p_node, "layer", layer);
+	SetLayer(static_cast<std::uint32_t>(layer));
 }
 
 void OvCore::ECS::Components::CPhysicalObject::OnInspector(OvUI::Internal::WidgetContainer & p_root)
@@ -180,6 +195,15 @@ void OvCore::ECS::Components::CPhysicalObject::OnInspector(OvUI::Internal::Widge
 	Helpers::GUIDrawer::DrawVec3(p_root, "Linear Factor", std::bind(&CPhysicalObject::GetLinearFactor, this), std::bind(&CPhysicalObject::SetLinearFactor, this, std::placeholders::_1), 0.1f, 0.f, 1.f);
 	Helpers::GUIDrawer::DrawVec3(p_root, "Angular Factor", std::bind(&CPhysicalObject::GetAngularFactor, this), std::bind(&CPhysicalObject::SetAngularFactor, this, std::placeholders::_1), 0.1f, 0.f, 1.f);
 	
+	Helpers::GUIDrawer::CreateTitle(p_root, "Collision Layer");
+	auto& layerComboBox = p_root.CreateWidget<OvUI::Widgets::Selection::ComboBox>(static_cast<int>(GetLayer()));
+	for (std::uint32_t layer = 0; layer < OvPhysics::Settings::CollisionMatrix::kMaxLayers; ++layer)
+		layerComboBox.choices.emplace(static_cast<int>(layer), "Layer " + std::to_string(layer));
+	layerComboBox.ValueChangedEvent += [this](int p_choice)
+	{
+		SetLayer(static_cast<std::uint32_t>(p_choice));
+	};
+
 	Helpers::GUIDrawer::CreateTitle(p_root, "Collision Mode");
 	auto& collisionMode = p_root.CreateWidget<OvUI::Widgets::Selection::ComboBox>(static_cast<int>(GetCollisionDetectionMode()));
 	collisionMode.choices.emplace(0, "Discrete");
