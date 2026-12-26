@@ -15,6 +15,8 @@
 #include <OvCore/ECS/Components/CAudioListener.h>  
 #include <OvCore/ECS/Components/CAudioSource.h>  
 #include <OvCore/ECS/Components/CCamera.h>  
+#include <OvCore/ECS/Components/CCharacterController.h>  
+#include <OvCore/ECS/Components/CJoint.h>  
 #include <OvCore/ECS/Components/CDirectionalLight.h>  
 #include <OvCore/ECS/Components/CMaterialRenderer.h>  
 #include <OvCore/ECS/Components/CModelRenderer.h>  
@@ -62,6 +64,8 @@ void BindLuaActor(sol::state& p_luaState)
 		"GetPhysicalCapsule", &Actor::GetComponent<CPhysicalCapsule>,
 		"GetPhysicalMesh", &Actor::GetComponent<CPhysicalMesh>,
 		"GetPhysicalConvex", &Actor::GetComponent<CPhysicalConvex>,
+		"GetCharacterController", &Actor::GetComponent<CCharacterController>,
+		"GetJoint", &Actor::GetComponent<CJoint>,
 		"GetCamera", &Actor::GetComponent<CCamera>,
 		"GetLight", &Actor::GetComponent<CLight>,
 		"GetPointLight", &Actor::GetComponent<CPointLight>,
@@ -119,6 +123,8 @@ void BindLuaActor(sol::state& p_luaState)
 		"AddPhysicalCapsule", &Actor::AddComponent<CPhysicalCapsule>,
 		"AddPhysicalMesh", &Actor::AddComponent<CPhysicalMesh>,
 		"AddPhysicalConvex", &Actor::AddComponent<CPhysicalConvex>,
+		"AddCharacterController", &Actor::AddComponent<CCharacterController>,
+		"AddJoint", &Actor::AddComponent<CJoint>,
 		"AddCamera", &Actor::AddComponent<CCamera>,
 		"AddPointLight", &Actor::AddComponent<CPointLight>,
 		"AddSpotLight", &Actor::AddComponent<CSpotLight>,
@@ -139,6 +145,8 @@ void BindLuaActor(sol::state& p_luaState)
 		"RemovePhysicalCapsule", &Actor::RemoveComponent<CPhysicalCapsule>,
 		"RemovePhysicalMesh", &Actor::RemoveComponent<CPhysicalMesh>,
 		"RemovePhysicalConvex", &Actor::RemoveComponent<CPhysicalConvex>,
+		"RemoveCharacterController", &Actor::RemoveComponent<CCharacterController>,
+		"RemoveJoint", &Actor::RemoveComponent<CJoint>,
 		"RemoveCamera", &Actor::RemoveComponent<CCamera>,
 		"RemovePointLight", &Actor::RemoveComponent<CPointLight>,
 		"RemoveSpotLight", &Actor::RemoveComponent<CSpotLight>,

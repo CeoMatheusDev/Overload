@@ -12,6 +12,8 @@
 #include <OvCore/ECS/Components/CAudioListener.h>  
 #include <OvCore/ECS/Components/CAudioSource.h>  
 #include <OvCore/ECS/Components/CCamera.h>  
+#include <OvCore/ECS/Components/CCharacterController.h>  
+#include <OvCore/ECS/Components/CJoint.h>  
 #include <OvCore/ECS/Components/CDirectionalLight.h>  
 #include <OvCore/ECS/Components/CMaterialRenderer.h>  
 #include <OvCore/ECS/Components/CModelRenderer.h>  
@@ -212,6 +214,66 @@ void BindLuaComponents(sol::state& p_luaState)
 
 	p_luaState.new_usertype<CPhysicalConvex>("PhysicalConvex",
 		sol::base_classes, sol::bases<CPhysicalObject, CPhysicalMeshCollider>()
+	);
+
+	p_luaState.new_usertype<CCharacterController>("CharacterController",
+		sol::base_classes, sol::bases<AComponent>(),
+		"SetMovement", &CCharacterController::SetMovement,
+		"GetMovement", &CCharacterController::GetMovement,
+		"Move", &CCharacterController::Move,
+		"Jump", &CCharacterController::Jump,
+		"Teleport", &CCharacterController::Teleport,
+		"GetPosition", &CCharacterController::GetPosition,
+		"IsGrounded", &CCharacterController::IsGrounded,
+		"GetRadius", &CCharacterController::GetRadius,
+		"SetRadius", &CCharacterController::SetRadius,
+		"GetHeight", &CCharacterController::GetHeight,
+		"SetHeight", &CCharacterController::SetHeight,
+		"GetSlopeLimit", &CCharacterController::GetSlopeLimit,
+		"SetSlopeLimit", &CCharacterController::SetSlopeLimit,
+		"GetStepOffset", &CCharacterController::GetStepOffset,
+		"SetStepOffset", &CCharacterController::SetStepOffset,
+		"GetGravity", &CCharacterController::GetGravity,
+		"SetGravity", &CCharacterController::SetGravity,
+		"GetJumpHeight", &CCharacterController::GetJumpHeight,
+		"SetJumpHeight", &CCharacterController::SetJumpHeight,
+		"GetSpeed", &CCharacterController::GetSpeed,
+		"SetSpeed", &CCharacterController::SetSpeed,
+		"GetLayer", &CCharacterController::GetLayer,
+		"SetLayer", &CCharacterController::SetLayer
+	);
+
+	p_luaState.new_enum<OvPhysics::Settings::EJointType>("JointType", {
+		{"FIXED", OvPhysics::Settings::EJointType::FIXED},
+		{"DISTANCE", OvPhysics::Settings::EJointType::DISTANCE},
+		{"REVOLUTE", OvPhysics::Settings::EJointType::REVOLUTE},
+		{"PRISMATIC", OvPhysics::Settings::EJointType::PRISMATIC},
+		{"SPHERICAL", OvPhysics::Settings::EJointType::SPHERICAL}
+		});
+
+	p_luaState.new_usertype<CJoint>("Joint",
+		sol::base_classes, sol::bases<AComponent>(),
+		"GetType", &CJoint::GetType,
+		"SetType", &CJoint::SetType,
+		"GetConnectedActorGUID", &CJoint::GetConnectedActorGUID,
+		"GetConnectedActor", &CJoint::GetConnectedActor,
+		"IsConnected", &CJoint::IsConnected,
+		"GetLocalAnchor", &CJoint::GetLocalAnchor,
+		"SetLocalAnchor", &CJoint::SetLocalAnchor,
+		"GetConnectedLocalAnchor", &CJoint::GetConnectedLocalAnchor,
+		"SetConnectedLocalAnchor", &CJoint::SetConnectedLocalAnchor,
+		"GetAxis", &CJoint::GetAxis,
+		"SetAxis", &CJoint::SetAxis,
+		"GetMinLimit", &CJoint::GetMinLimit,
+		"SetMinLimit", &CJoint::SetMinLimit,
+		"GetMaxLimit", &CJoint::GetMaxLimit,
+		"SetMaxLimit", &CJoint::SetMaxLimit,
+		"IsLimitEnabled", &CJoint::IsLimitEnabled,
+		"SetLimitEnabled", &CJoint::SetLimitEnabled,
+		"AreCollisionsEnabled", &CJoint::AreCollisionsEnabled,
+		"SetCollisionsEnabled", &CJoint::SetCollisionsEnabled,
+		"GetWorldAnchor", &CJoint::GetWorldAnchor,
+		"GetConnectedWorldAnchor", &CJoint::GetConnectedWorldAnchor
 	);
 
 	p_luaState.new_enum<OvRendering::Settings::EProjectionMode>("ProjectionMode", {

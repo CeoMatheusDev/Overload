@@ -15,6 +15,8 @@
 * 6. physical objects attached to a parented transform are simulated in world space
 * 7. collision layers filter the collisions (SimulationFilterData + collision matrix)
 * 8. triangle mesh and convex hull colliders are cooked from CPU geometry
+* 9. the character controller (PhysX CCT) walks, falls, jumps and respects the collision layers
+* 10. joints (Distance/Fixed/Revolute) link two bodies, apply their limits and survive body changes
 *
 * It is meant to be built and run by Tests/Physics/run.sh, which also builds the PhysX SDK.
 */
@@ -28,9 +30,13 @@
 #include <vector>
 
 #include <OvPhysics/Core/PhysicsEngine.h>
+#include <OvPhysics/Settings/CharacterControllerSettings.h>
+#include <OvPhysics/Settings/JointSettings.h>
 #include <OvPhysics/Entities/PhysicalBox.h>
 #include <OvPhysics/Entities/PhysicalCapsule.h>
 #include <OvPhysics/Entities/PhysicalConvex.h>
+#include <OvPhysics/Entities/CharacterController.h>
+#include <OvPhysics/Entities/Joint.h>
 #include <OvPhysics/Entities/PhysicalMesh.h>
 
 using namespace OvPhysics;
@@ -437,6 +443,217 @@ int main()
 			auto convexHit = engine.Raycast({ 800.0f, 10.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, 20.0f);
 			Check(convexHit.has_value() && convexHit->FirstResultObject == &convex, "raycasts hit the convex hull");
 		}
+	}
+
+	/* ---------------------------------------------------------------- 9. character controller */
+	std::cout << "\ncharacter controller\n";
+	{
+		constexpr float area = 1000.0f;
+
+		FTransform floorTransform(FVector3(area, 0.0f, 0.0f));
+		Entities::PhysicalBox floorBox(floorTransform, FVector3(5.0f, 0.1f, 5.0f));
+		floorBox.SetMass(0.0f);
+		floorBox.SetLayer(1);
+
+		Settings::CharacterControllerSettings settings;
+		settings.radius = 0.5f;
+		settings.height = 1.0f;      // distance between the two sphere centers
+		settings.stepOffset = 0.3f;
+		settings.gravity = -9.81f;
+		settings.jumpHeight = 1.0f;
+		settings.speed = 5.0f;
+
+		Entities::CharacterController controller(settings);
+		controller.SetPosition({ area, 3.0f, 0.0f });
+
+		engine.Update(kStep);
+
+		for (int i = 0; i < 240; ++i)
+		{
+			controller.Move({ 0.0f, 0.0f, 0.0f }, kStep);
+			engine.Update(kStep);
+		}
+
+		const float restingY = controller.GetPosition().y;
+		std::cout << "  resting character y=" << restingY << "\n";
+
+		Check(controller.IsGrounded(), "the character lands on the floor");
+		/* Floor top (0.1) + radius (0.5) + half height (0.5) + contact offset (0.1) */
+		Check(NearlyEqual(restingY, 1.2f, 0.05f), "the character rests at capsule height (floor top + radius + half height + contact offset)");
+
+		Check(controller.Jump(), "a grounded character can jump");
+
+		float highestY = restingY;
+
+		for (int i = 0; i < 90; ++i)
+		{
+			controller.Move({ 0.0f, 0.0f, 0.0f }, kStep);
+			engine.Update(kStep);
+			highestY = std::max(highestY, controller.GetPosition().y);
+		}
+
+		std::cout << "  highest jump y=" << highestY << "\n";
+		Check(highestY > restingY + 0.5f, "the jump raises the character");
+		Check(controller.IsGrounded() && NearlyEqual(controller.GetPosition().y, restingY, 0.05f), "the character falls back to the floor");
+
+		/* A wall in front of the character */
+		FTransform wallTransform(FVector3(area + 3.0f, 1.0f, 0.0f));
+		Entities::PhysicalBox wall(wallTransform, FVector3(0.1f, 2.0f, 5.0f));
+		wall.SetMass(0.0f);
+
+		for (int i = 0; i < 120; ++i)
+		{
+			controller.Move({ settings.speed * kStep, 0.0f, 0.0f }, kStep);
+			engine.Update(kStep);
+		}
+
+		const float blockedX = controller.GetPosition().x;
+		std::cout << "  blocked character x=" << blockedX << "\n";
+		Check(blockedX > area + 1.5f && blockedX < area + 2.5f, "the character is stopped by the wall");
+
+		/* The character respects the collision layers */
+		engine.SetLayerCollision(1, 2, false);
+		controller.SetLayer(2);
+		controller.SetPosition({ area, 3.0f, 0.0f });
+
+		for (int i = 0; i < 120; ++i)
+		{
+			controller.Move({ 0.0f, 0.0f, 0.0f }, kStep);
+			engine.Update(kStep);
+		}
+
+		Check(controller.GetPosition().y < 0.0f, "the character ignores the layers it does not collide with");
+
+		engine.SetLayerCollision(1, 2, true);
+		controller.SetLayer(0);
+
+		/* A disabled controller is released */
+		const FVector3 frozenPosition = controller.GetPosition();
+		controller.SetEnabled(false);
+
+		Check(!controller.IsEnabled(), "the character controller can be disabled");
+		Check(!controller.Move({ 10.0f, 0.0f, 0.0f }, kStep), "a disabled character does not move");
+		Check(NearlyEqual(controller.GetPosition().x, frozenPosition.x), "a disabled character keeps its position");
+
+		controller.SetEnabled(true);
+		Check(controller.IsEnabled(), "the character controller can be enabled back");
+	}
+
+	/* ---------------------------------------------------------------- 10. joints */
+	std::cout << "\njoints\n";
+	{
+		Settings::JointSettings settings;
+		settings.type = Settings::EJointType::DISTANCE;
+		settings.limitEnabled = true;
+		settings.minLimit = 0.0f;
+		settings.maxLimit = 2.0f;
+
+		FTransform anchorTransform(FVector3(1200.0f, 10.0f, 0.0f));
+		Entities::PhysicalBox anchor(anchorTransform, FVector3(0.2f, 0.2f, 0.2f));
+		anchor.SetMass(0.0f);
+
+		FTransform hangingTransform(FVector3(1200.0f, 8.0f, 0.0f));
+		Entities::PhysicalBox hanging(hangingTransform, FVector3(0.2f, 0.2f, 0.2f));
+		hanging.SetMass(1.0f);
+
+		Entities::Joint distanceJoint(anchor, hanging, settings);
+
+		Check(distanceJoint.IsValid(), "a distance joint is created between two bodies");
+
+		for (int i = 0; i < 180; ++i)
+			engine.Update(kStep);
+
+		auto distance = [] (Entities::PhysicalObject& p_first, Entities::PhysicalObject& p_second)
+		{
+			return FVector3::Distance(p_first.GetTransform().GetWorldPosition(), p_second.GetTransform().GetWorldPosition());
+		};
+
+		float currentDistance = distance(anchor, hanging);
+		std::cout << "  hanging distance=" << currentDistance << "\n";
+		Check(NearlyEqual(currentDistance, 2.0f, 0.1f), "the distance joint keeps the bodies at its maximum distance");
+
+		distanceJoint.SetLimits(0.0f, 0.5f);
+
+		for (int i = 0; i < 180; ++i)
+			engine.Update(kStep);
+
+		currentDistance = distance(anchor, hanging);
+		std::cout << "  distance after limit change=" << currentDistance << "\n";
+		Check(currentDistance < 1.0f, "the limits of a joint can be changed at runtime");
+
+		/* A fixed joint keeps the relative pose of the two bodies */
+		Settings::JointSettings fixedSettings;
+		fixedSettings.type = Settings::EJointType::FIXED;
+
+		/* The frames of the joint have to match in world space: the anchor is placed on the
+		 * second body, so that the joint keeps the initial relative pose of the two bodies */
+		fixedSettings.localAnchor = { 1.0f, -2.0f, 0.0f };
+		fixedSettings.connectedLocalAnchor = { 0.0f, 0.0f, 0.0f };
+
+		FTransform fixedAnchorTransform(FVector3(1300.0f, 10.0f, 0.0f));
+		Entities::PhysicalBox fixedAnchor(fixedAnchorTransform, FVector3(0.2f, 0.2f, 0.2f));
+		fixedAnchor.SetMass(0.0f);
+
+		FTransform fixedBodyTransform(FVector3(1301.0f, 8.0f, 0.0f));
+		Entities::PhysicalBox fixedBody(fixedBodyTransform, FVector3(0.2f, 0.2f, 0.2f));
+		fixedBody.SetMass(1.0f);
+
+		const float initialFixedDistance = distance(fixedAnchor, fixedBody);
+
+		Entities::Joint fixedJoint(fixedAnchor, fixedBody, fixedSettings);
+		Check(fixedJoint.IsValid(), "a fixed joint is created between two bodies");
+
+		for (int i = 0; i < 180; ++i)
+			engine.Update(kStep);
+
+		Check(NearlyEqual(distance(fixedAnchor, fixedBody), initialFixedDistance, 0.1f), "the fixed joint keeps the bodies together");
+
+		/* A revolute joint does not let the bodies separate, even under gravity */
+		Settings::JointSettings revoluteSettings;
+		revoluteSettings.type = Settings::EJointType::REVOLUTE;
+		revoluteSettings.axis = { 1.0f, 0.0f, 0.0f };
+		revoluteSettings.limitEnabled = true;
+		revoluteSettings.minLimit = -45.0f;
+		revoluteSettings.maxLimit = 45.0f;
+
+		FTransform revoluteAnchorTransform(FVector3(1400.0f, 10.0f, 0.0f));
+		Entities::PhysicalBox revoluteAnchor(revoluteAnchorTransform, FVector3(0.2f, 0.2f, 0.2f));
+		revoluteAnchor.SetMass(0.0f);
+
+		FTransform armTransform(FVector3(1401.0f, 10.0f, 0.0f));
+		Entities::PhysicalBox arm(armTransform, FVector3(1.0f, 0.1f, 0.1f));
+		arm.SetMass(1.0f);
+
+		Entities::Joint revoluteJoint(revoluteAnchor, arm, revoluteSettings);
+		Check(revoluteJoint.IsValid(), "a revolute joint is created between two bodies");
+
+		for (int i = 0; i < 180; ++i)
+			engine.Update(kStep);
+
+		Check(distance(revoluteAnchor, arm) < 1.5f, "the revolute joint keeps the arm attached");
+
+		/* Recreating a body (Kinematic change) invalidates the joint, which is recreated on demand */
+		fixedBody.SetKinematic(true);
+		Check(!fixedJoint.IsValid(), "recreating a body invalidates its joints");
+		Check(fixedJoint.Update(), "an invalidated joint can be recreated");
+
+		/* A joint cannot outlive the objects it links */
+		auto* temporaryAnchorTransform = new FTransform(FVector3(1500.0f, 10.0f, 0.0f));
+		auto* temporaryBodyTransform = new FTransform(FVector3(1500.0f, 8.0f, 0.0f));
+
+		auto* temporaryAnchor = new Entities::PhysicalBox(*temporaryAnchorTransform, FVector3(0.2f, 0.2f, 0.2f));
+		auto* temporaryBody = new Entities::PhysicalBox(*temporaryBodyTransform, FVector3(0.2f, 0.2f, 0.2f));
+		auto* temporaryJoint = new Entities::Joint(*temporaryAnchor, *temporaryBody, settings);
+
+		Check(temporaryJoint->IsValid(), "a temporary joint is created");
+
+		delete temporaryAnchor;
+		Check(!temporaryJoint->IsValid(), "destroying a linked body invalidates the joint");
+
+		delete temporaryBody;
+		delete temporaryJoint;
+		delete temporaryAnchorTransform;
+		delete temporaryBodyTransform;
 	}
 
 	/* ---------------------------------------------------------------- 5b. hit limit */

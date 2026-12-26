@@ -17,6 +17,8 @@
 #include <OvCore/ECS/Components/CDirectionalLight.h>
 #include <OvCore/ECS/Components/CMaterialRenderer.h>
 #include <OvCore/ECS/Components/CModelRenderer.h>
+#include <OvCore/ECS/Components/CCharacterController.h>
+#include <OvCore/ECS/Components/CJoint.h>
 #include <OvCore/ECS/Components/CPhysicalBox.h>
 #include <OvCore/ECS/Components/CPhysicalConvex.h>
 #include <OvCore/ECS/Components/CPhysicalMesh.h>
@@ -98,6 +100,8 @@ namespace
 		CreateComponentInfo<CPhysicalCapsule>("Physical Capsule"),
 		CreateComponentInfo<CPhysicalMesh>("Physical Mesh"),
 		CreateComponentInfo<CPhysicalConvex>("Physical Convex"),
+		CreateComponentInfo<CCharacterController>("Character Controller"),
+		CreateComponentInfo<CJoint>("Joint"),
 		CreateComponentInfo<CPointLight>("Point Light"),
 		CreateComponentInfo<CDirectionalLight>("Directional Light"),
 		CreateComponentInfo<CSpotLight>("Spot Light"),

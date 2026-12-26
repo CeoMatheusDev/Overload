@@ -10,6 +10,7 @@
 #include <PxPhysicsAPI.h>
 
 #include <OvDebug/Logger.h>
+#include <OvPhysics/Entities/Joint.h>
 #include <OvPhysics/Entities/PhysicalObject.h>
 #include <OvPhysics/Tools/Conversion.h>
 
@@ -44,6 +45,16 @@ OvPhysics::Entities::PhysicalObject::~PhysicalObject()
 	m_destroying = true;
 
 	DestroyBody();
+
+	/* Joints cannot outlive the objects they link */
+	{
+		const std::vector<Joint*> joints = m_joints;
+		m_joints.clear();
+
+		for (Joint* joint : joints)
+			joint->OnObjectDestroyed(*this);
+	}
+
 	PhysicalObject::DestroyedEvent.Invoke(*this);
 
 	if (m_internalTransform)
@@ -560,8 +571,37 @@ void OvPhysics::Entities::PhysicalObject::CreateBody(const Settings::BodySetting
 		SetActivationState(m_activationState);
 }
 
+physx::PxRigidActor* OvPhysics::Entities::PhysicalObject::GetActor() const
+{
+	return m_actor;
+}
+
+const physx::PxTolerancesScale& OvPhysics::Entities::PhysicalObject::GetTolerancesScale()
+{
+	return s_tolerancesScale;
+}
+
+void OvPhysics::Entities::PhysicalObject::RegisterJoint(Joint& p_joint)
+{
+	if (std::find(m_joints.begin(), m_joints.end(), &p_joint) == m_joints.end())
+		m_joints.push_back(&p_joint);
+}
+
+void OvPhysics::Entities::PhysicalObject::UnregisterJoint(Joint& p_joint)
+{
+	m_joints.erase(std::remove(m_joints.begin(), m_joints.end(), &p_joint), m_joints.end());
+}
+
 OvPhysics::Settings::BodySettings OvPhysics::Entities::PhysicalObject::DestroyBody()
 {
+	/* The joints referencing this body cannot survive its destruction */
+	{
+		const std::vector<Joint*> joints = m_joints;
+
+		for (Joint* joint : joints)
+			joint->Invalidate();
+	}
+
 	BodySettings result
 	{
 		GetLinearVelocity(),
