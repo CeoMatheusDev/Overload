@@ -4,38 +4,37 @@
 * @licence: MIT
 */
 
-#include <bullet/LinearMath/btTransform.h>
-
 #include <OvPhysics/Tools/Conversion.h>
 
-btTransform OvPhysics::Tools::Conversion::ToBtTransform(const OvMaths::FTransform& p_transform)
+physx::PxTransform OvPhysics::Tools::Conversion::ToPxTransform(const OvMaths::FTransform& p_transform)
 {
-	return btTransform(ToBtQuaternion(p_transform.GetWorldRotation()), ToBtVector3(p_transform.GetWorldPosition()));
+	/* PhysX stores the position first, then the rotation */
+	return physx::PxTransform(ToPxVector3(p_transform.GetWorldPosition()), ToPxQuaternion(p_transform.GetWorldRotation()));
 }
 
-btVector3 OvPhysics::Tools::Conversion::ToBtVector3(const OvMaths::FVector3& p_vector)
+physx::PxVec3 OvPhysics::Tools::Conversion::ToPxVector3(const OvMaths::FVector3& p_vector)
 {
-	return btVector3(p_vector.x, p_vector.y, p_vector.z);
+	return physx::PxVec3(p_vector.x, p_vector.y, p_vector.z);
 }
 
-btQuaternion OvPhysics::Tools::Conversion::ToBtQuaternion(const OvMaths::FQuaternion& p_quaternion)
+physx::PxQuat OvPhysics::Tools::Conversion::ToPxQuaternion(const OvMaths::FQuaternion& p_quaternion)
 {
-	return btQuaternion(p_quaternion.x, p_quaternion.y, p_quaternion.z, p_quaternion.w);
+	return physx::PxQuat(p_quaternion.x, p_quaternion.y, p_quaternion.z, p_quaternion.w);
 }
 
-OvMaths::FTransform OvPhysics::Tools::Conversion::ToOvTransform(const btTransform& p_transform)
+OvMaths::FTransform OvPhysics::Tools::Conversion::ToOvTransform(const physx::PxTransform& p_transform)
 {
-	OvMaths::FQuaternion q = ToOvQuaternion(p_transform.getRotation());
-	OvMaths::FVector3  v = ToOvVector3(p_transform.getOrigin());
+	OvMaths::FQuaternion q = ToOvQuaternion(p_transform.q);
+	OvMaths::FVector3  v = ToOvVector3(p_transform.p);
 	return OvMaths::FTransform(v, q);
 }
 
-OvMaths::FVector3 OvPhysics::Tools::Conversion::ToOvVector3(const btVector3& p_vector)
+OvMaths::FVector3 OvPhysics::Tools::Conversion::ToOvVector3(const physx::PxVec3& p_vector)
 {
-	return OvMaths::FVector3(p_vector.getX(), p_vector.getY(), p_vector.getZ());
+	return OvMaths::FVector3(p_vector.x, p_vector.y, p_vector.z);
 }
 
-OvMaths::FQuaternion OvPhysics::Tools::Conversion::ToOvQuaternion(const btQuaternion& p_quaternion)
+OvMaths::FQuaternion OvPhysics::Tools::Conversion::ToOvQuaternion(const physx::PxQuat& p_quaternion)
 {
-	return OvMaths::FQuaternion(p_quaternion.getX(), p_quaternion.getY(), p_quaternion.getZ(), p_quaternion.getW());
+	return OvMaths::FQuaternion(p_quaternion.x, p_quaternion.y, p_quaternion.z, p_quaternion.w);
 }

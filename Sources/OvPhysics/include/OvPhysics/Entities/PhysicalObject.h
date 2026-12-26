@@ -7,7 +7,6 @@
 #pragma once
 
 #include <any>
-#include <memory>
 
 #include <OvMaths/FTransform.h>
 #include <OvTools/Eventing/Event.h>
@@ -15,9 +14,15 @@
 
 namespace OvPhysics::Core { class PhysicsEngine; }
 
-class btCollisionShape;
-class btRigidBody;
-class btMotionState;
+namespace physx
+{
+	class PxPhysics;
+	class PxActor;
+	class PxRigidActor;
+	class PxRigidDynamic;
+	class PxShape;
+	class PxMaterial;
+}
 
 namespace OvPhysics::Entities
 {
@@ -72,7 +77,7 @@ namespace OvPhysics::Entities
 		* @param p_force
 		*/
 		void AddForce(const OvMaths::FVector3& p_force);
-		
+
 		/**
 		* Add an impulse to the physical object
 		* @param p_impulse
@@ -133,6 +138,11 @@ namespace OvPhysics::Entities
 		* Returns true if the physical object is kinematic
 		*/
 		bool IsKinematic() const;
+
+		/**
+		* Returns true if the physical object is static (Infinite mass, never moves)
+		*/
+		bool IsStatic() const;
 
 		/**
 		* Returns the current activation state
@@ -236,19 +246,37 @@ namespace OvPhysics::Entities
 		void Init();
 		void RecreateBody();
 		void ApplyInertia();
-		virtual void SetLocalScaling(const OvMaths::FVector3& p_scaling) = 0;
+
+		/**
+		* Creates the PhysX shape (Called when the body is created)
+		*/
+		virtual void CreateShape() = 0;
+
+		/**
+		* Updates the shape geometry from the current size and scale
+		*/
+		virtual void UpdateShapeGeometry() = 0;
+
+		/**
+		* Applies a new local scaling to the shape
+		* @param p_scaling
+		*/
+		virtual void SetLocalScaling(const OvMaths::FVector3& p_scaling);
+
 		void Consider();
 		void Unconsider();
 
 	private:
+		bool IsBodyInScene() const;
+
 		/* Internal */
 		void CreateBody(const Settings::BodySettings& p_bodySettings);
 		Settings::BodySettings DestroyBody();
-		OvMaths::FVector3 CalculateInertia() const;
+		void ApplyVelocityFactors();
 
 		/* Needed by the physics engine */
-		btRigidBody&			GetBody();
-		void					UpdateBtTransform();
+		physx::PxRigidDynamic&	GetBody();
+		void					UpdatePhysicsTransform();
 		void					UpdateFTransform();
 
 	public:
@@ -266,26 +294,33 @@ namespace OvPhysics::Entities
 		const bool						m_internalTransform;
 
 		/* Settings */
-		float					m_mass = 1.f;
-		bool					m_kinematic = false;
-		bool					m_trigger = false;
-		bool					m_enabled = true;
-		bool					m_considered = false;
-		ECollisionDetectionMode m_collisionMode = ECollisionDetectionMode::DISCRETE;
+		float						m_mass = 1.f;
+		bool						m_kinematic = false;
+		bool						m_trigger = false;
+		bool						m_enabled = true;
+		bool						m_considered = false;
+		ECollisionDetectionMode		m_collisionMode = ECollisionDetectionMode::DISCRETE;
+		EActivationState			m_activationState = EActivationState::ALWAYS_ACTIVE;
+		OvMaths::FVector3			m_linearFactor = OvMaths::FVector3::One;
+		OvMaths::FVector3			m_angularFactor = OvMaths::FVector3::One;
+		float						m_defaultSleepThreshold = 0.f;
 
 		/* Other */
 		std::any m_userData;
 		OvMaths::FVector3 m_previousScale = { 0.0f, 0.0f, 0.0f };
 		static OvTools::Eventing::Event<PhysicalObject&>	CreatedEvent;
 		static OvTools::Eventing::Event<PhysicalObject&>	DestroyedEvent;
-		static OvTools::Eventing::Event<btRigidBody&>		ConsiderEvent;
-		static OvTools::Eventing::Event<btRigidBody&>		UnconsiderEvent;
-
-		/* Bullet relatives */
-		std::unique_ptr<btMotionState>		m_motion;
-		std::unique_ptr<btRigidBody>		m_body;
+		static OvTools::Eventing::Event<physx::PxRigidActor&>	ConsiderEvent;
+		static OvTools::Eventing::Event<physx::PxRigidActor&>	UnconsiderEvent;
 
 	protected:
-		std::unique_ptr<btCollisionShape>	m_shape;
+		OvMaths::FVector3			m_scale = OvMaths::FVector3::One;
+
+		/* PhysX relatives */
+		static physx::PxPhysics* s_physics;
+		physx::PxRigidActor* m_actor = nullptr;
+		physx::PxRigidDynamic* m_body = nullptr;
+		physx::PxShape* m_shape = nullptr;
+		physx::PxMaterial* m_material = nullptr;
 	};
 }

@@ -6,9 +6,12 @@
 
 #include <algorithm>
 
-#include <bullet/btBulletCollisionCommon.h>
+#include <PxPhysicsAPI.h>
 
 #include <OvPhysics/Entities/PhysicalSphere.h>
+#include <OvPhysics/Tools/Conversion.h>
+
+using namespace OvPhysics::Tools;
 
 OvPhysics::Entities::PhysicalSphere::PhysicalSphere(float p_radius) : PhysicalObject()
 {
@@ -33,21 +36,29 @@ float OvPhysics::Entities::PhysicalSphere::GetRadius() const
 	return m_radius;
 }
 
-
 void OvPhysics::Entities::PhysicalSphere::CreateCollisionShape(float p_radius)
 {
-	m_shape = std::make_unique<btSphereShape>(p_radius);
 	m_radius = p_radius;
 }
 
 void OvPhysics::Entities::PhysicalSphere::RecreateCollisionShape(float p_radius)
 {
-	CreateCollisionShape(p_radius);
-	RecreateBody();
+	m_radius = p_radius;
+
+	if (m_shape)
+	{
+		UpdateShapeGeometry();
+		ApplyInertia();
+	}
 }
 
-void OvPhysics::Entities::PhysicalSphere::SetLocalScaling(const OvMaths::FVector3 & p_scaling)
+void OvPhysics::Entities::PhysicalSphere::CreateShape()
 {
-	float radiusScale = std::max(std::max(p_scaling.x, p_scaling.y), p_scaling.z);
-	m_shape->setLocalScaling({ radiusScale, radiusScale, radiusScale });
+	m_shape = s_physics->createShape(physx::PxSphereGeometry(m_radius), *m_material, true);
+}
+
+void OvPhysics::Entities::PhysicalSphere::UpdateShapeGeometry()
+{
+	const float radiusScale = std::max(std::max(m_scale.x, m_scale.y), m_scale.z);
+	m_shape->setGeometry(physx::PxSphereGeometry(m_radius * radiusScale));
 }

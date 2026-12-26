@@ -6,10 +6,12 @@
 
 #include <algorithm>
 
-#include <bullet/btBulletCollisionCommon.h>
+#include <PxPhysicsAPI.h>
 
 #include <OvPhysics/Entities/PhysicalCapsule.h>
 #include <OvPhysics/Tools/Conversion.h>
+
+using namespace OvPhysics::Tools;
 
 OvPhysics::Entities::PhysicalCapsule::PhysicalCapsule(float p_radius, float p_height) : PhysicalObject()
 {
@@ -45,18 +47,33 @@ float OvPhysics::Entities::PhysicalCapsule::GetHeight() const
 
 void OvPhysics::Entities::PhysicalCapsule::CreateCollisionShape(float p_radius, float p_height)
 {
-	m_shape = std::make_unique<btCapsuleShape>(p_radius, p_height);
 	m_radius = p_radius;
 	m_height = p_height;
 }
 
 void OvPhysics::Entities::PhysicalCapsule::RecreateCollisionShape(float p_radius, float p_height)
 {
-	CreateCollisionShape(p_radius, p_height);
-	RecreateBody();
+	m_radius = p_radius;
+	m_height = p_height;
+
+	if (m_shape)
+	{
+		UpdateShapeGeometry();
+		ApplyInertia();
+	}
 }
 
-void OvPhysics::Entities::PhysicalCapsule::SetLocalScaling(const OvMaths::FVector3 & p_scaling)
+void OvPhysics::Entities::PhysicalCapsule::CreateShape()
 {
-	m_shape->setLocalScaling({ std::max(p_scaling.x, p_scaling.z), p_scaling.y, 1.0f });
+	m_shape = s_physics->createShape(physx::PxCapsuleGeometry(m_radius, m_height * 0.5f), *m_material, true);
+}
+
+void OvPhysics::Entities::PhysicalCapsule::UpdateShapeGeometry()
+{
+	const float radiusScale = std::max(m_scale.x, m_scale.z);
+	m_shape->setGeometry(physx::PxCapsuleGeometry
+	(
+		m_radius * radiusScale,
+		m_height * 0.5f * m_scale.y
+	));
 }
