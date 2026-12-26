@@ -17,7 +17,15 @@ project "OvRendering"
 	includedirs {
 		-- Dependencies
 		dependdir .. "assimp/include",
-		dependdir .. "baregl/include",
+		dependdir .. "Vulkan-Headers/include",
+		dependdir .. "SDL3/include",
+		filter { "system:windows" }
+		dependdir .. "SDL3Project/windows",
+		filter { "system:linux" }
+		dependdir .. "SDL3Project/linux",
+		filter {},
+		dependdir .. "glslang",
+		dependdir .. "glslangProject/include",
 		dependdir .. "stb_image/include",
 		dependdir .. "tracy",
 

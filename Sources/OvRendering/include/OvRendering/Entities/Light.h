@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <baregl/Framebuffer.h>
+#include <OvRendering/Graphics/Framebuffer.h>
 
 #include <OvMaths/FVector3.h>
 #include <OvMaths/FMatrix4.h>
@@ -39,7 +39,7 @@ namespace OvRendering::Entities
 		bool shadowFollowCamera = true;
 		int16_t shadowMapResolution = 8192;
 
-		std::unique_ptr<baregl::Framebuffer> shadowBuffer;
+		std::unique_ptr<Graphics::Framebuffer> shadowBuffer;
 		std::optional<OvRendering::Entities::Camera> shadowCamera;
 		std::optional<OvMaths::FMatrix4> lightSpaceMatrix;
 

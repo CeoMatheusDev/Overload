@@ -8,7 +8,7 @@
 
 #include <map>
 
-#include <baregl/Buffer.h>
+#include <OvRendering/Graphics/Buffer.h>
 
 #include <OvRendering/Core/CompositeRenderer.h>
 #include <OvRendering/Data/Frustum.h>

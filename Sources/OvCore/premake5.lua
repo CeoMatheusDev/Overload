@@ -21,7 +21,15 @@ project "OvCore"
 
 	includedirs {
 		-- Dependencies
-		dependdir .. "baregl/include",
+		dependdir .. "Vulkan-Headers/include",
+		dependdir .. "SDL3/include",
+		filter { "system:windows" }
+		dependdir .. "SDL3Project/windows",
+		filter { "system:linux" }
+		dependdir .. "SDL3Project/linux",
+		filter {},
+		dependdir .. "glslang",
+		dependdir .. "glslangProject/include",
 		dependdir .. "ImGui/include",
 		dependdir .. "lua/include",
 		dependdir .. "sol/include",

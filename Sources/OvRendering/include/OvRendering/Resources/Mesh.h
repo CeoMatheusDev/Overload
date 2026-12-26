@@ -12,8 +12,8 @@
 
 #include <OvMaths/FVector3.h>
 
-#include <baregl/Buffer.h>
-#include <baregl/VertexArray.h>
+#include <OvRendering/Graphics/Buffer.h>
+#include <OvRendering/Graphics/VertexArray.h>
 #include <OvRendering/Geometry/Vertex.h>
 #include <OvRendering/Geometry/BoundingSphere.h>
 #include <OvRendering/Resources/IMesh.h>
@@ -76,6 +76,11 @@ namespace OvRendering::Resources
 		virtual const OvRendering::Geometry::BoundingSphere& GetBoundingSphere() const override;
 
 		/**
+		* Returns the associated vertex array (Vulkan vertex/index buffers)
+		*/
+		virtual const OvRendering::Graphics::VertexArray* GetVertexArray() const override;
+
+		/**
 		* Returns the material index of the mesh
 		*/
 		uint32_t GetMaterialIndex() const;
@@ -107,9 +112,9 @@ namespace OvRendering::Resources
 		const uint32_t m_materialIndex;
 		const bool m_hasSkinningData;
 
-		baregl::VertexArray m_vertexArray;
-		baregl::Buffer m_vertexBuffer;
-		baregl::Buffer m_indexBuffer;
+		Graphics::VertexArray m_vertexArray;
+		Graphics::Buffer m_vertexBuffer;
+		Graphics::Buffer m_indexBuffer;
 
 		Geometry::BoundingSphere m_boundingSphere;
 

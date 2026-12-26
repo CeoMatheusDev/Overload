@@ -8,10 +8,9 @@
 
 #include <string>
 
-#include <baregl/types/EShaderType.h>
+#include <OvRendering/Types/EShaderType.h>
 
 namespace OvRendering::Utils
 {
-	std::string GetShaderTypeName(baregl::types::EShaderType p_type);
+	std::string GetShaderTypeName(Types::EShaderType p_type);
 }
-

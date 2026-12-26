@@ -6,42 +6,30 @@
 
 #pragma once
 
-#include <string>
+#include <cstdint>
 
 namespace OvWindowing::Settings
 {
 	/**
 	* Contains device settings
+	* @note The OpenGL context hints (version, profile, MSAA samples) that
+	* existed before the SDL3/Vulkan migration were removed: windows are now
+	* created without a GL context (SDL_WINDOW_VULKAN) and present through
+	* the Vulkan swapchain owned by OvRendering::Context::Driver.
 	*/
 	struct DeviceSettings
 	{
 		/**
-		* specifies whether to create a debug OpenGL context, which may have additional error and
-		* performance issue reporting functionality. If OpenGL ES is requested, this hint is ignored
+		* Enables Vulkan validation layers and a debug-utils messenger
+		* (when the validation layer is available on the system).
 		*/
 		bool debugProfile = false;
 
 		/**
-		* Specifies whether the OpenGL context should be forward-compatible, i.e. one where all functionality
-		* deprecated in the requested version of OpenGL is removed. This must only be used if the requested OpenGL
-		* version is 3.0 or above. If OpenGL ES is requested, this hint is ignored.
-		*/
-		bool forwardCompatibility = false;
-
-		/**
-		* Specify the client API major version that the created context must be compatible with. The exact
-		* behavior of these hints depend on the requested client API
-		*/
-		uint8_t contextMajorVersion = 4;
-
-		/**
-		* Specify the client API minor version that the created context must be compatible with. The exact
-		* behavior of these hints depend on the requested client API
-		*/
-		uint8_t contextMinorVersion = 5;
-
-		/**
-		* Defines the amount of samples to use (Requiered for multi-sampling)
+		* @deprecated MSAA sample count of the (removed) OpenGL context.
+		* Kept for compatibility with existing project settings files: it is
+		* currently ignored, multisampling is driven by the rendering
+		* pipeline state (see OvRendering::Data::PipelineState::multisample).
 		*/
 		uint8_t samples = 4;
 	};

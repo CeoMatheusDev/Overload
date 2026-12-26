@@ -7,26 +7,26 @@
 #include<format>
 
 #include <OvCore/Rendering/FramebufferUtil.h>
-#include <baregl/Framebuffer.h>
-#include <baregl/Renderbuffer.h>
-#include <baregl/Texture.h>
+#include <OvRendering/Graphics/Framebuffer.h>
+#include <OvRendering/Graphics/Renderbuffer.h>
+#include <OvRendering/Graphics/Texture.h>
 
 namespace OvCore::Rendering::FramebufferUtil
 {
 	void SetupFramebuffer(
-		baregl::Framebuffer& p_framebuffer,
-		const baregl::data::TextureDesc& p_textureDesc,
+		OvRendering::Graphics::Framebuffer& p_framebuffer,
+		const OvRendering::Data::TextureDesc& p_textureDesc,
 		bool p_useDepth,
 		bool p_useStencil
 	)
 	{
-		using namespace baregl::types;
+		using namespace OvRendering::Types;
 
-		const auto renderTexture = std::make_shared<baregl::Texture>(
+		const auto renderTexture = std::make_shared<OvRendering::Graphics::Texture>(
 			ETextureType::TEXTURE_2D,
 			std::format(
 				"{}/Color",
-				p_framebuffer.GetDebugName()
+				p_framebuffer.GetName()
 			)
 		);
 
@@ -35,7 +35,7 @@ namespace OvCore::Rendering::FramebufferUtil
 
 		if (p_useDepth || p_useStencil)
 		{
-			const auto renderbuffer = std::make_shared<baregl::Renderbuffer>();
+			const auto renderbuffer = std::make_shared<OvRendering::Graphics::Renderbuffer>();
 			const auto internalFormat = p_useStencil ? EInternalFormat::DEPTH_STENCIL : EInternalFormat::DEPTH_COMPONENT;
 			renderbuffer->Allocate(p_textureDesc.width, p_textureDesc.height, internalFormat);
 			if (p_useStencil)
@@ -52,7 +52,7 @@ namespace OvCore::Rendering::FramebufferUtil
 	}
 
 	void SetupFramebuffer(
-		baregl::Framebuffer& p_framebuffer,
+		OvRendering::Graphics::Framebuffer& p_framebuffer,
 		uint32_t p_width,
 		uint32_t p_height,
 		bool p_useDepth,
@@ -60,8 +60,8 @@ namespace OvCore::Rendering::FramebufferUtil
 		bool p_useMipMaps
 	)
 	{
-		using namespace baregl::types;
-		using namespace baregl::data;
+		using namespace OvRendering::Types;
+		using namespace OvRendering::Data;
 
 		p_width = static_cast<uint16_t>(std::max(1u, p_width));
 		p_height = static_cast<uint16_t>(std::max(1u, p_height));

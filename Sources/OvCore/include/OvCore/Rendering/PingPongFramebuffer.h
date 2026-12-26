@@ -8,7 +8,7 @@
 
 #include <array>
 
-#include <baregl/Framebuffer.h>
+#include <OvRendering/Graphics/Framebuffer.h>
 #include <OvTools/Utils/CircularIterator.h>
 
 namespace OvCore::Rendering
@@ -16,7 +16,7 @@ namespace OvCore::Rendering
 	/**
 	* Convenient ping-pong buffer holding two framebuffers
 	*/
-	class PingPongFramebuffer : public OvTools::Utils::CircularIterator<baregl::Framebuffer, 2>
+	class PingPongFramebuffer : public OvTools::Utils::CircularIterator<OvRendering::Graphics::Framebuffer, 2>
 	{
 	public:
 		/**
@@ -28,9 +28,9 @@ namespace OvCore::Rendering
 		/**
 		* Return the two framebuffers
 		*/
-		std::array<baregl::Framebuffer, 2>& GetFramebuffers();
+		std::array<OvRendering::Graphics::Framebuffer, 2>& GetFramebuffers();
 
 	private:
-		std::array<baregl::Framebuffer, 2> m_framebuffers;
+		std::array<OvRendering::Graphics::Framebuffer, 2> m_framebuffers;
 	};
 }

@@ -7,7 +7,7 @@
 #pragma once
 
 #include <OvRendering/Core/ARenderPass.h>
-#include <baregl/Framebuffer.h>
+#include <OvRendering/Graphics/Framebuffer.h>
 #include <OvCore/Rendering/PostProcess/AEffect.h>
 #include <OvCore/SceneSystem/Scene.h>
 

@@ -50,9 +50,9 @@ namespace
 			p_pso.stencilWriteMask = 0xFF;
 			p_pso.stencilFuncRef = 1;
 			p_pso.stencilFuncMask = 0xFF;
-			p_pso.stencilOpFail = baregl::types::EOperation::REPLACE;
-			p_pso.depthOpFail = baregl::types::EOperation::REPLACE;
-			p_pso.bothOpFail = baregl::types::EOperation::REPLACE;
+			p_pso.stencilOpFail = OvRendering::Types::EStencilOperation::REPLACE;
+			p_pso.depthOpFail = OvRendering::Types::EStencilOperation::REPLACE;
+			p_pso.bothOpFail = OvRendering::Types::EStencilOperation::REPLACE;
 			p_pso.colorWriting.mask = 0x00;
 		}
 

@@ -20,14 +20,16 @@
 #include <OvDebug/Assertion.h>
 #include <OvDebug/Logger.h>
 
-#include <baregl/ShaderProgram.h>
-#include <baregl/ShaderStage.h>
+#include <OvRendering/Graphics/ShaderProgram.h>
+#include <OvRendering/Types/EShaderType.h>
 #include <OvRendering/Resources/Loaders/ShaderLoader.h>
 #include <OvRendering/Resources/Shader.h>
 #include <OvRendering/Utils/ShaderUtil.h>
 
 namespace
 {
+	using namespace OvRendering;
+
 	namespace Grammar
 	{
 		constexpr std::string_view kPassToken = "#pass";
@@ -81,13 +83,13 @@ namespace
 	struct ShaderStageDesc
 	{
 		const std::string source;
-		const baregl::types::EShaderType type;
+		const Types::EShaderType type;
 	};
 
 	struct ProcessedShaderStage
 	{
-		const baregl::ShaderStage stage;
-		std::optional<baregl::data::ShaderCompilationResult> compilationResult;
+		const std::string source;
+	
 	};
 
 	std::string Trim(const std::string_view p_str)
@@ -159,7 +161,232 @@ namespace
 		return result;
 	}
 
-	std::unique_ptr<baregl::ShaderProgram> CreateProgram(
+	struct UniformDecl
+	{
+		std::string type;
+		std::string name;
+		bool isSampler = false;
+	};
+
+	bool IsMaterialUniformType(const std::string& p_type)
+	{
+		return p_type == "bool" || p_type == "int" || p_type == "uint" || p_type == "float" ||
+			p_type == "vec2" || p_type == "vec3" || p_type == "vec4" ||
+			p_type == "mat3" || p_type == "mat4";
+	}
+
+	bool IsSamplerUniformType(const std::string& p_type)
+	{
+		return p_type == "sampler2D" || p_type == "samplerCube";
+	}
+
+	// Parses a line expected to look like: uniform <type> <name> [= ...];
+	// Returns true and fills p_decl when the line is a simple uniform declaration.
+	bool ParseUniformDecl(const std::string& p_line, UniformDecl& p_decl)
+	{
+		const std::string trimmed = Trim(p_line);
+		if (!trimmed.starts_with("uniform "))
+			return false;
+		if (trimmed.find('{') != std::string::npos)
+			return false;
+
+		std::istringstream stream(trimmed);
+		std::string keyword, type, name;
+		if (!(stream >> keyword >> type >> name))
+			return false;
+
+		if (!IsMaterialUniformType(type) && !IsSamplerUniformType(type))
+			return false;
+
+		// Strip trailing ';' and array brackets from the name
+		while (!name.empty() && (name.back() == ';' || name.back() == '['))
+			name.pop_back();
+		const size_t bracket = name.find('[');
+		if (bracket != std::string::npos)
+			name = name.substr(0, bracket);
+		if (name.empty())
+			return false;
+
+		p_decl = UniformDecl{ type, name, IsSamplerUniformType(type) };
+		return true;
+	}
+
+	std::vector<UniformDecl> CollectUniformDecls(const std::string& p_source)
+	{
+		std::vector<UniformDecl> decls;
+		std::istringstream stream(p_source);
+		std::string line;
+		while (std::getline(stream, line))
+		{
+			UniformDecl decl;
+			if (ParseUniformDecl(line, decl))
+				decls.push_back(decl);
+		}
+		return decls;
+	}
+
+	std::string ReplaceAll(std::string p_source, const std::string& p_from, const std::string& p_to)
+	{
+		size_t pos = 0;
+		while ((pos = p_source.find(p_from, pos)) != std::string::npos)
+		{
+			p_source.replace(pos, p_from.size(), p_to);
+			pos += p_to.size();
+		}
+		return p_source;
+	}
+
+	/**
+	* Transforms OpenGL-style GLSL sources into Vulkan GLSL:
+	* - Plain uniforms are merged into a single std140 MaterialBlock (set 0, binding 0)
+	* - Samplers receive explicit bindings (set 0, starting at 1)
+	* - Engine buffers move to set 1 with remapped bindings
+	*   (EngineUBO 0, ReflectionUBO 1, LightsSSBO 8, SkinningSSBO 9)
+	*/
+	std::pair<std::string, std::string> TransformShaderSourcesForVulkan(
+		const std::string& p_vertexSource,
+		const std::string& p_fragmentSource
+	)
+	{
+		const auto vertexDecls = CollectUniformDecls(p_vertexSource);
+		const auto fragmentDecls = CollectUniformDecls(p_fragmentSource);
+
+		// Union of declarations: vertex first, then fragment-only ones
+		std::vector<UniformDecl> unionDecls = vertexDecls;
+		for (const auto& decl : fragmentDecls)
+		{
+			const bool exists = std::any_of(unionDecls.begin(), unionDecls.end(),
+				[&](const UniformDecl& d) { return d.name == decl.name; });
+			if (!exists)
+				unionDecls.push_back(decl);
+		}
+
+		// Sampler bindings (binding 0 is reserved for the material UBO)
+		std::unordered_map<std::string, uint32_t> samplerBindings;
+		uint32_t nextSamplerBinding = 1;
+		for (const auto& decl : unionDecls)
+		{
+			if (decl.isSampler && !samplerBindings.contains(decl.name))
+				samplerBindings[decl.name] = nextSamplerBinding++;
+		}
+
+		// Material block text (identical in both stages)
+		std::string materialBlock;
+		bool hasMaterialUniforms = false;
+		for (const auto& decl : unionDecls)
+		{
+			if (!decl.isSampler)
+			{
+				hasMaterialUniforms = true;
+				break;
+			}
+		}
+		if (hasMaterialUniforms)
+		{
+			materialBlock = "layout(std140, set = 0, binding = 0) uniform MaterialBlock\n{\n";
+			for (const auto& decl : unionDecls)
+			{
+				if (!decl.isSampler)
+					materialBlock += std::format("\t{} {};\n", decl.type, decl.name);
+			}
+			materialBlock += "};\n";
+		}
+
+		auto processSource = [&](const std::string& p_source) {
+			std::string result;
+			std::istringstream stream(p_source);
+			std::string line;
+			bool blockInjected = false;
+
+			auto appendBlockAfterVersion = [&]() {
+				if (!materialBlock.empty() && !blockInjected)
+				{
+					result += materialBlock;
+					blockInjected = true;
+				}
+			};
+
+			while (std::getline(stream, line))
+			{
+				UniformDecl decl;
+				if (ParseUniformDecl(line, decl))
+				{
+					if (decl.isSampler)
+					{
+						const uint32_t binding = samplerBindings[decl.name];
+						result += std::format("layout(set = 0, binding = {}) uniform {} {};\n", binding, decl.type, decl.name);
+					}
+					else
+					{
+						if (!blockInjected)
+						{
+							result += materialBlock;
+							blockInjected = true;
+						}
+						// Other material uniform declarations are dropped (now in the block)
+					}
+					continue;
+				}
+
+				result += line + "\n";
+
+				if (Trim(line).starts_with("#version") && !blockInjected)
+				{
+					// If this stage declares no material uniform at all, the block
+					// must still be injected (after the version line) so both stages
+					// share the exact same block definition. We cannot know yet
+					// whether a declaration follows, so defer: check remaining source.
+					// Simpler: inject here only when the stage has no material uniform.
+					bool stageHasMaterialUniform = false;
+					for (const auto& d : CollectUniformDecls(p_source))
+					{
+						if (!d.isSampler)
+						{
+							stageHasMaterialUniform = true;
+							break;
+						}
+					}
+					if (!stageHasMaterialUniform)
+						appendBlockAfterVersion();
+				}
+			}
+
+			return result;
+		};
+
+		std::string vertexResult = processSource(p_vertexSource);
+		std::string fragmentResult = processSource(p_fragmentSource);
+
+		// Engine buffers -> set 1 with fixed bindings
+		auto remapBuffers = [](std::string p_source) {
+			p_source = ReplaceAll(std::move(p_source),
+				"layout (std140, binding = 0) uniform EngineUBO",
+				"layout (std140, set = 1, binding = 0) uniform EngineUBO");
+			p_source = ReplaceAll(std::move(p_source),
+				"layout(std140, binding = 0) uniform EngineUBO",
+				"layout(std140, set = 1, binding = 0) uniform EngineUBO");
+			p_source = ReplaceAll(std::move(p_source),
+				"layout (std140, binding = 1) uniform ReflectionUBO",
+				"layout (std140, set = 1, binding = 1) uniform ReflectionUBO");
+			p_source = ReplaceAll(std::move(p_source),
+				"layout(std140, binding = 1) uniform ReflectionUBO",
+				"layout(std140, set = 1, binding = 1) uniform ReflectionUBO");
+			p_source = ReplaceAll(std::move(p_source),
+				"layout(std430, binding = 0) buffer LightSSBO",
+				"layout(std430, set = 1, binding = 8) buffer LightSSBO");
+			p_source = ReplaceAll(std::move(p_source),
+				"layout(std430, binding = 1) buffer SkinningSSBO",
+				"layout(std430, set = 1, binding = 9) buffer SkinningSSBO");
+			return p_source;
+		};
+
+		vertexResult = remapBuffers(std::move(vertexResult));
+		fragmentResult = remapBuffers(std::move(fragmentResult));
+
+		return { std::move(vertexResult), std::move(fragmentResult) };
+	}
+
+	std::unique_ptr<Graphics::ShaderProgram> CreateProgram(
 		const ShaderInputInfo& p_shaderInputInfo,
 		std::span<const ShaderStageDesc> p_stages,
 		const std::string_view p_pass,
@@ -167,107 +394,64 @@ namespace
 		bool p_disableLogging = false
 	)
 	{
-		// Process and compile all shader stages
-		std::deque<ProcessedShaderStage> processedStages;
-
-		bool compilationFailed = false;
+		std::string vertexSource;
+		std::string fragmentSource;
 
 		for (const auto& stageInput : p_stages)
 		{
-			const auto& processedStage = processedStages.emplace_back(stageInput.type);
-			
 			std::unordered_set<std::string_view> defines(p_features.begin(), p_features.end());
 			defines.insert(p_pass);
 			const auto source = AddDefinesToShaderCode(stageInput.source, defines);
-			processedStage.stage.Upload(source);
 
-			if (const auto result = processedStage.stage.Compile(); !result.success)
-			{
-				if (!p_disableLogging && __LOGGING_SETTINGS.compilationErrors)
-				{
-					OVLOG_ERROR(std::format(
-						"[Shader Compile] {}<{}>{}: {}",
-						std::format("{}/{}",
-							p_shaderInputInfo.name,
-							OvRendering::Utils::GetShaderTypeName(stageInput.type)
-						),
-						p_pass,
-						FeatureSetToString(p_features),
-						result.message
-					));
-				}
-
-				compilationFailed = true;
-			}
-			else if (!p_disableLogging && __LOGGING_SETTINGS.compilationSuccess)
+			if (__LOGGING_SETTINGS.compilationSuccess && !p_disableLogging)
 			{
 				OVLOG_INFO(std::format(
-					"[Shader Compile] {}<{}>{}: Compilation successful.",
-					std::format("{}/{}",
-						p_shaderInputInfo.name,
-						OvRendering::Utils::GetShaderTypeName(stageInput.type)
-					),
+					"[Shader Compile] {}/{}<{}>{}: Compilation successful.",
+					p_shaderInputInfo.name,
+					OvRendering::Utils::GetShaderTypeName(stageInput.type),
 					p_pass,
 					FeatureSetToString(p_features)
 				));
 			}
+
+			if (stageInput.type == Types::EShaderType::VERTEX)
+				vertexSource = source;
+			else if (stageInput.type == Types::EShaderType::FRAGMENT)
+				fragmentSource = source;
 		}
 
-		if (compilationFailed)
+		auto [transformedVertex, transformedFragment] = TransformShaderSourcesForVulkan(vertexSource, fragmentSource);
+
+		auto program = std::make_unique<Graphics::ShaderProgram>();
+		program->Compile(transformedVertex, transformedFragment, p_shaderInputInfo.name);
+
+		if (!program->IsValid())
 		{
-			return nullptr;
-		}
-
-		// Link the program
-		auto program = std::make_unique<baregl::ShaderProgram>();
-
-		// Attach all stages
-		for (const auto& processedStage : processedStages)
-		{
-			program->Attach(processedStage.stage);
-		}
-
-		// Link and detach regardless of result
-		const auto linkResult = program->Link();
-
-		// Detach all stages
-		for (const auto& processedStage : processedStages)
-		{
-			program->Detach(processedStage.stage);
-		}
-
-		if (linkResult.success)
-		{
-			if (!p_disableLogging && __LOGGING_SETTINGS.linkingSuccess)
-			{
-				OVLOG_INFO(std::format(
-					"[Shader Linking] {}<{}>{}: {}",
-					p_shaderInputInfo.name,
-					p_pass,
-					FeatureSetToString(p_features),
-					"Linking successful."
-				));
-			}
-
-			return program;
-		}
-		else
-		{
-			if (!p_disableLogging && __LOGGING_SETTINGS.linkingErrors)
+			if (__LOGGING_SETTINGS.linkingErrors && !p_disableLogging)
 			{
 				OVLOG_ERROR(std::format(
-					"[Shader Linking] {}{}: {}",
+					"[Shader Linking] {}{}: Compilation/linking failed (see above).",
 					p_shaderInputInfo.name,
-					FeatureSetToString(p_features),
-					linkResult.message
+					FeatureSetToString(p_features)
 				));
 			}
-
 			return nullptr;
 		}
+
+		if (__LOGGING_SETTINGS.linkingSuccess && !p_disableLogging)
+		{
+			OVLOG_INFO(std::format(
+				"[Shader Linking] {}<{}>{}: Linking successful.",
+				p_shaderInputInfo.name,
+				p_pass,
+				FeatureSetToString(p_features)
+			));
+		}
+
+		return program;
 	}
 
-	std::unique_ptr<baregl::ShaderProgram> CreateDefaultProgram()
+	std::unique_ptr<Graphics::ShaderProgram> CreateDefaultProgram()
 	{
 		const std::string vertex = R"(
 #version 450 core
@@ -292,8 +476,8 @@ void main()
 )";
 
 		auto shaders = std::array<ShaderStageDesc, 2>{
-			ShaderStageDesc{vertex, baregl::types::EShaderType::VERTEX},
-			ShaderStageDesc{fragment, baregl::types::EShaderType::FRAGMENT}
+			ShaderStageDesc{vertex, Types::EShaderType::VERTEX},
+			ShaderStageDesc{fragment, Types::EShaderType::FRAGMENT}
 		};
 
 		auto program = CreateProgram(
@@ -383,13 +567,13 @@ void main()
 	{
 		std::istringstream stream(p_shaderLoadResult.source); // Add this line to create a stringstream from shaderCode
 		std::string line;
-		std::unordered_map<baregl::types::EShaderType, std::stringstream> shaderSources;
+		std::unordered_map<Types::EShaderType, std::stringstream> shaderSources;
 		OvRendering::Data::FeatureSet userFeatures;
 		OvRendering::Data::FeatureSet engineFeatures;
 		std::unordered_set<std::string> passes;
 		passes.emplace(); // Default pass if none is specified (empty string)
 
-		auto currentType = baregl::types::EShaderType::NONE;
+		auto currentType = Types::EShaderType::NONE;
 
 		while (std::getline(stream, line))
 		{
@@ -442,13 +626,13 @@ void main()
 			}
 			else if (trimmedLine.starts_with(Grammar::kVertexShaderToken))
 			{
-				currentType = baregl::types::EShaderType::VERTEX;
+				currentType = Types::EShaderType::VERTEX;
 			}
 			else if (trimmedLine.starts_with(Grammar::kFragmentShaderToken))
 			{
-				currentType = baregl::types::EShaderType::FRAGMENT;
+				currentType = Types::EShaderType::FRAGMENT;
 			}
-			else if (currentType != baregl::types::EShaderType::NONE)
+			else if (currentType != Types::EShaderType::NONE)
 			{
 				shaderSources[currentType] << line << '\n';
 			}
@@ -456,8 +640,8 @@ void main()
 
 		return ShaderParseResult{
 			.inputInfo = p_shaderLoadResult.inputInfo,
-			.vertexShader = shaderSources[baregl::types::EShaderType::VERTEX].str(),
-			.fragmentShader = shaderSources[baregl::types::EShaderType::FRAGMENT].str(),
+			.vertexShader = shaderSources[Types::EShaderType::VERTEX].str(),
+			.fragmentShader = shaderSources[Types::EShaderType::FRAGMENT].str(),
 			.passes = passes,
 			.userFeatures = userFeatures,
 			.engineFeatures = engineFeatures
@@ -500,8 +684,8 @@ void main()
 				}
 
 				const auto stages = std::to_array<ShaderStageDesc>({
-					{ p_parseResult.vertexShader, baregl::types::EShaderType::VERTEX },
-					{ p_parseResult.fragmentShader, baregl::types::EShaderType::FRAGMENT }
+					{ p_parseResult.vertexShader, Types::EShaderType::VERTEX },
+					{ p_parseResult.fragmentShader, Types::EShaderType::FRAGMENT }
 					});
 
 				auto program = CreateProgram(

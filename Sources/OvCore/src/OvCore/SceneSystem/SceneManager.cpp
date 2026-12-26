@@ -6,6 +6,8 @@
 
 #include <tinyxml2.h>
 
+#include <format>
+
 #include <OvCore/SceneSystem/SceneManager.h>
 #include <OvCore/ECS/Components/CDirectionalLight.h>
 #include <OvCore/ECS/Components/CAmbientSphereLight.h>

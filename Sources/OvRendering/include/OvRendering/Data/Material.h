@@ -10,7 +10,15 @@
 #include <unordered_map>
 #include <variant>
 
-#include <baregl/Texture.h>
+#include <array>
+#include <memory>
+#include <vector>
+
+#include <vulkan/vulkan.h>
+
+#include <OvRendering/Graphics/Buffer.h>
+#include <OvRendering/Graphics/ShaderProgram.h>
+#include <OvRendering/Graphics/Texture.h>
 
 #include <OvMaths/FMatrix3.h>
 #include <OvMaths/FMatrix4.h>
@@ -34,7 +42,7 @@ namespace OvRendering::Data
 		OvMaths::FVector4,
 		OvMaths::FMatrix3,
 		OvMaths::FMatrix4,
-		baregl::Texture*,	// Texture graphics object
+		OvRendering::Graphics::Texture*,	// Texture graphics object
 		OvRendering::Resources::Texture*	// Texture asset (serializable)
 	>;
 
@@ -83,7 +91,7 @@ namespace OvRendering::Data
 		* @param p_pass
 		* @param p_override
 		*/
-		OvTools::Utils::OptRef<baregl::ShaderProgram> GetVariant(
+		OvTools::Utils::OptRef<Graphics::ShaderProgram> GetVariant(
 			std::optional<const std::string_view> p_pass = std::nullopt,
 			OvTools::Utils::OptRef<const Data::FeatureSet> p_override = std::nullopt
 		) const;
@@ -105,8 +113,8 @@ namespace OvRendering::Data
 		MaterialSignatureSet Bind(
 			std::optional<const std::string_view> p_pass = std::nullopt,
 			OvTools::Utils::OptRef<const Data::FeatureSet> p_featureSetOverride = std::nullopt,
-			baregl::Texture* p_emptyTexture2D = nullptr,
-			baregl::Texture* p_emptyTextureCube = nullptr,
+			Graphics::Texture* p_emptyTexture2D = nullptr,
+			Graphics::Texture* p_emptyTextureCube = nullptr,
 			std::optional<MaterialSignatureSet> p_previousMaterialSignature = std::nullopt
 		);
 
@@ -120,8 +128,8 @@ namespace OvRendering::Data
 		void UploadProperties(
 			bool uploadStableProperties,
 			bool uploadSingleUseProperties,
-			baregl::Texture* p_emptyTexture2D = nullptr,
-			baregl::Texture* p_emptyTextureCube = nullptr
+			Graphics::Texture* p_emptyTexture2D = nullptr,
+			Graphics::Texture* p_emptyTextureCube = nullptr
 		);
 
 		/**
@@ -400,9 +408,9 @@ namespace OvRendering::Data
 		void InvalidatePropertySignature();
 
 		MaterialSignatureSet CalculateSignature(
-			baregl::ShaderProgram& p_selectedProgram,
-			baregl::Texture* p_emptyTexture2D = nullptr,
-			baregl::Texture* p_emptyTextureCube = nullptr
+			Graphics::ShaderProgram& p_selectedProgram,
+			Graphics::Texture* p_emptyTexture2D = nullptr,
+			Graphics::Texture* p_emptyTextureCube = nullptr
 		);
 
 	protected:
@@ -411,7 +419,39 @@ namespace OvRendering::Data
 		Data::FeatureSet m_features;
 		size_t m_stablePropertySignatureVersion = 0ULL;
 		size_t m_singleUsePropertySignatureVersion = 0ULL;
-		OvTools::Utils::OptRef<baregl::ShaderProgram> m_programInUse = std::nullopt;
+		OvTools::Utils::OptRef<Graphics::ShaderProgram> m_programInUse = std::nullopt;
+
+		/**
+		* Per-program Vulkan state (uniform buffers + descriptor sets), created lazily at Bind.
+		*/
+		struct MaterialProgramState
+		{
+			bool initialized = false;
+			uint32_t uboSize = 0;
+			std::array<Graphics::Buffer, 2> uniformBuffers;
+			std::array<VkDescriptorSet, 2> descriptorSets{};
+			std::array<std::vector<Graphics::Texture*>, 2> boundTextures;
+			std::array<bool, 2> descriptorDirty{ true, true };
+			std::vector<uint8_t> shadowData;
+			std::unordered_map<std::string, const Data::UniformInfo*> uniformsByName;
+		};
+
+		std::unordered_map<const Graphics::ShaderProgram*, std::unique_ptr<MaterialProgramState>> m_programStates;
+
+		/**
+		* Ensures the Vulkan state (UBOs + descriptor sets) exists for a program and
+		* refreshes the current frame slot's descriptor set when textures changed.
+		*/
+		MaterialProgramState& EnsureProgramState(
+			Graphics::ShaderProgram& p_program,
+			Graphics::Texture* p_emptyTexture2D,
+			Graphics::Texture* p_emptyTextureCube
+		);
+
+		/**
+		* Resolves the Graphics::Texture associated with a sampler property value
+		*/
+		Graphics::Texture* ResolvePropertyTexture(const MaterialPropertyType& p_value) const;
 
 		bool m_supportOrthographic = true;
 		bool m_supportPerspective = true;

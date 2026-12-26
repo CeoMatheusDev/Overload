@@ -8,12 +8,12 @@
 
 namespace OvRendering::Utils
 {
-	std::string GetShaderTypeName(baregl::types::EShaderType p_type)
+	std::string GetShaderTypeName(Types::EShaderType p_type)
 	{
 		switch (p_type)
 		{
-			case baregl::types::EShaderType::VERTEX: return "Vertex";
-			case baregl::types::EShaderType::FRAGMENT: return "Fragment";
+			case Types::EShaderType::VERTEX: return "Vertex";
+			case Types::EShaderType::FRAGMENT: return "Fragment";
 			default: return "None";
 		}
 	}

@@ -36,6 +36,15 @@ void OvRendering::Entities::Camera::CacheMatrices(uint16_t p_windowWidth, uint16
 void OvRendering::Entities::Camera::CacheProjectionMatrix(uint16_t p_windowWidth, uint16_t p_windowHeight)
 {
 	m_projectionMatrix = CalculateProjectionMatrix(p_windowWidth, p_windowHeight);
+
+	// Convert the OpenGL-style projection to the Vulkan clip space:
+	// - NDC Y axis points down (flip the Y row)
+	// - NDC Z range is [0, 1] instead of [-1, 1] (z' = z * 0.5 + w * 0.5)
+	auto& projection = m_projectionMatrix;
+	for (uint32_t column = 0; column < 4; ++column)
+		projection(1, column) *= -1.0f;
+	for (uint32_t column = 0; column < 4; ++column)
+		projection(2, column) = projection(2, column) * 0.5f + projection(3, column) * 0.5f;
 }
 
 void OvRendering::Entities::Camera::CacheViewMatrix()

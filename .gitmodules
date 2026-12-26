@@ -18,3 +18,7 @@
 	url = https://github.com/KhronosGroup/Vulkan-Loader.git
 	shallow = true
 	branch = main
+[submodule "Dependencies/glslang"]
+	path = Dependencies/glslang
+	url = https://github.com/KhronosGroup/glslang
+	branch = main

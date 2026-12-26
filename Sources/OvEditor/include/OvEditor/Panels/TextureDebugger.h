@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <baregl/Texture.h>
+#include <OvRendering/Graphics/Texture.h>
 #include <OvTools/Utils/OptRef.h>
 #include <OvUI/Widgets/Visual/Image.h>
 #include <OvUI/Widgets/Selection/ComboBox.h>
@@ -60,6 +60,6 @@ namespace OvEditor::Panels
 		OvUI::Widgets::Visual::Image& m_image;
 		OvTools::Eventing::ListenerID m_creationListenerID;
 		OvTools::Eventing::ListenerID m_destructionListenerID;
-		OvTools::Utils::OptRef<const baregl::Texture> m_selectedTexture;
+		OvTools::Utils::OptRef<const OvRendering::Graphics::Texture> m_selectedTexture;
 	};
 }

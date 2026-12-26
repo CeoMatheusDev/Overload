@@ -11,7 +11,7 @@
 
 #include <OvRendering/Entities/Camera.h>
 
-#include <baregl/Framebuffer.h>
+#include <OvRendering/Graphics/Framebuffer.h>
 
 namespace OvRendering::Data
 {

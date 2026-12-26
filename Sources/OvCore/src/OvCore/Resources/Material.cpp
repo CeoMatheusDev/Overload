@@ -7,7 +7,7 @@
 #include <sstream>
 #include <tinyxml2.h>
 
-#include <baregl/types/EUniformType.h>
+#include <OvRendering/Types/EUniformType.h>
 
 #include <OvCore/Resources/Material.h>
 
@@ -53,7 +53,7 @@ void OvCore::Resources::Material::OnSerialize(tinyxml2::XMLDocument& p_doc, tiny
 	for (const auto& [name, prop] : m_properties)
 	{
 		// Skip serialization of this property if the current program isn't using its associated uniform
-		if (!program->GetUniformInfo(name))
+		if (!program->GetUniform(name).has_value())
 		{
 			continue;
 		}
@@ -72,7 +72,7 @@ void OvCore::Resources::Material::OnSerialize(tinyxml2::XMLDocument& p_doc, tiny
 
 		auto visitor = [&](auto&& arg) {
 			using T = std::decay_t<decltype(arg)>;
-			using enum baregl::types::EUniformType;
+			using enum OvRendering::Types::EUniformType;
 
 			if constexpr (std::same_as<T, bool>)
 			{
@@ -102,7 +102,7 @@ void OvCore::Resources::Material::OnSerialize(tinyxml2::XMLDocument& p_doc, tiny
 			{
 				Serializer::SerializeTexture(p_doc, uniform, "value", arg);
 			}
-			// No need to handle baregl::Texture* here as it's not serializable (only texture assets are)
+			// No need to handle OvRendering::Graphics::Texture* here as it's not serializable (only texture assets are)
 		};
 
 		std::visit(visitor, value);
@@ -208,7 +208,7 @@ void OvCore::Resources::Material::OnDeserialize(tinyxml2::XMLDocument& p_doc, ti
 							{
 								SetProperty(propName, Serializer::DeserializeTexture(p_doc, uniform, "value"));
 							}
-							// No need to handle baregl::Texture* here as it's not serializable (only texture assets are)
+							// No need to handle OvRendering::Graphics::Texture* here as it's not serializable (only texture assets are)
 						};
 
 						std::visit(visitor, prop->value);

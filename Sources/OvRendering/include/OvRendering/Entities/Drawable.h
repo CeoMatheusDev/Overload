@@ -7,6 +7,7 @@
 #pragma once
 
 #include <OvRendering/Data/Describable.h>
+#include <OvRendering/Types/EPrimitiveMode.h>
 #include <OvRendering/Data/Material.h>
 #include <OvRendering/Resources/IMesh.h>
 #include <OvTools/Utils/OptRef.h>
@@ -21,7 +22,7 @@ namespace OvRendering::Entities
 		OvTools::Utils::OptRef<OvRendering::Resources::IMesh> mesh;
 		OvTools::Utils::OptRef<OvRendering::Data::Material> material;
 		Data::StateMask stateMask;
-		baregl::types::EPrimitiveMode primitiveMode = baregl::types::EPrimitiveMode::TRIANGLES;
+		Types::EPrimitiveMode primitiveMode = Types::EPrimitiveMode::TRIANGLES;
 		std::optional<std::string> pass = std::nullopt;
 		std::optional<Data::FeatureSet> featureSetOverride = std::nullopt;
 	};

@@ -6,7 +6,7 @@
 
 #include <format>
 
-#include <baregl/Texture.h>
+#include <OvRendering/Graphics/Texture.h>
 
 #include <OvCore/Global/ServiceLocator.h>
 #include <OvDebug/Assertion.h>
@@ -60,7 +60,7 @@ struct OvTools::Utils::MappingFor<OvEditor::Panels::EScaleMode, float>
 
 namespace
 {
-	void AddOption(OvUI::Widgets::Selection::ComboBox& p_selector, const baregl::Texture& p_texture)
+	void AddOption(OvUI::Widgets::Selection::ComboBox& p_selector, const OvRendering::Graphics::Texture& p_texture)
 	{
 		const auto id = p_texture.GetID();
 		p_selector.choices[id] = std::format(
@@ -70,7 +70,7 @@ namespace
 		);
 	}
 
-	float CalculateOneToOneScale(const OvMaths::FVector2& p_windowSize, const baregl::Texture& p_texture)
+	float CalculateOneToOneScale(const OvMaths::FVector2& p_windowSize, const OvRendering::Graphics::Texture& p_texture)
 	{
 		constexpr float kPanelImageMarginX = 45.0f;
 		constexpr float kPanelImageMarginY = 120.0f; // Based on the size of the settings above the image
@@ -82,7 +82,7 @@ namespace
 		return std::min(safeSizeX / texDesc.width, safeSizeY / texDesc.height);
 	}
 
-	OvMaths::FVector2 CalculateImageSize(OvEditor::Panels::EScaleMode p_mode, const OvMaths::FVector2& p_windowSize, const baregl::Texture& p_texture)
+	OvMaths::FVector2 CalculateImageSize(OvEditor::Panels::EScaleMode p_mode, const OvMaths::FVector2& p_windowSize, const OvRendering::Graphics::Texture& p_texture)
 	{
 		if (!p_texture.IsValid()) { return OvMaths::FVector2::Zero; }
 
@@ -97,13 +97,13 @@ namespace
 		};
 	}
 
-	bool IsValidTexture(const baregl::Texture* p_texture)
+	bool IsValidTexture(const OvRendering::Graphics::Texture* p_texture)
 	{
 		return
 			p_texture != nullptr &&
 			p_texture->GetID() != 0 &&
 			// Only 2D textures are supported in the debugger
-			p_texture->GetType() == baregl::types::ETextureType::TEXTURE_2D;
+			p_texture->GetType() == OvRendering::Types::ETextureType::TEXTURE_2D;
 	}
 }
 

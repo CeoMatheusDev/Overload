@@ -4,6 +4,7 @@
 * @licence: MIT
 */
 
+#include <OvCore/Scripting/Lua/LuaScript.h>
 #include <OvCore/Scripting/Lua/LuaScriptEngine.h>
 
 #include <filesystem>

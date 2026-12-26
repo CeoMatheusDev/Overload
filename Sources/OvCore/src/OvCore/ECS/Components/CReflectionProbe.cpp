@@ -4,6 +4,7 @@
 * @licence: MIT
 */
 
+#include <cstring>
 #include <format>
 #include <tinyxml2.h>
 
@@ -12,7 +13,7 @@
 
 #include <OvDebug/Assertion.h>
 
-#include <baregl/Renderbuffer.h>
+#include <OvRendering/Graphics/Renderbuffer.h>
 
 #include <OvUI/Widgets/Buttons/Button.h>
 #include <OvUI/Widgets/Layout/Dummy.h>
@@ -44,8 +45,8 @@ OvCore::ECS::Components::CReflectionProbe::CReflectionProbe(ECS::Actor& p_owner)
 	m_framebuffers{ "ReflectionProbeFramebuffer" },
 	m_cubemapIterator{ m_cubemaps }
 {
-	m_uniformBuffer = std::make_unique<baregl::Buffer>();
-	m_uniformBuffer->Allocate(kUBOSize, baregl::types::EAccessSpecifier::STREAM_DRAW);
+	// UBO data is kept on CPU and uploaded to the driver global buffer (binding 1)
+	// by the reflection render feature at draw time.
 
 	_AllocateResources();
 }
@@ -178,7 +179,7 @@ void OvCore::ECS::Components::CReflectionProbe::RequestCapture(bool p_forceImmed
 	};
 }
 
-std::shared_ptr<baregl::Texture> OvCore::ECS::Components::CReflectionProbe::GetCubemap() const
+std::shared_ptr<OvRendering::Graphics::Texture> OvCore::ECS::Components::CReflectionProbe::GetCubemap() const
 {
 	const auto& target =
 		_IsDoubleBuffered() ?
@@ -384,39 +385,33 @@ void OvCore::ECS::Components::CReflectionProbe::_AllocateResources()
 	for (uint8_t i = 0; i < cubemapCount; ++i)
 	{
 		auto& cubemap = m_cubemaps[i];
-		cubemap = std::make_shared<baregl::Texture>(
-			baregl::types::ETextureType::TEXTURE_CUBE,
+		cubemap = std::make_shared<OvRendering::Graphics::Texture>(
+			OvRendering::Types::ETextureType::TEXTURE_CUBE,
 			"ReflectionProbeCubemap"
 		);
 
 		cubemap->Allocate(
-			baregl::data::TextureDesc{
+			OvRendering::Data::TextureDesc{
 				.width = m_resolution,
 				.height = m_resolution,
-				.minFilter = baregl::types::ETextureFilteringMode::LINEAR_MIPMAP_LINEAR,
-				.magFilter = baregl::types::ETextureFilteringMode::LINEAR,
-				.horizontalWrap = baregl::types::ETextureWrapMode::CLAMP_TO_EDGE,
-				.verticalWrap = baregl::types::ETextureWrapMode::CLAMP_TO_EDGE,
-				.internalFormat = baregl::types::EInternalFormat::RGBA32F,
+				.minFilter = OvRendering::Types::ETextureFilteringMode::LINEAR_MIPMAP_LINEAR,
+				.magFilter = OvRendering::Types::ETextureFilteringMode::LINEAR,
+				.horizontalWrap = OvRendering::Types::ETextureWrapMode::CLAMP_TO_EDGE,
+				.verticalWrap = OvRendering::Types::ETextureWrapMode::CLAMP_TO_EDGE,
+				.internalFormat = OvRendering::Types::EInternalFormat::RGBA32F,
 				.useMipMaps = true
 			}
 		);
 
-		for (uint32_t faceIndex = 0; faceIndex < 6; ++faceIndex)
-		{
-			m_framebuffers[i].Attach<baregl::Texture>(
-				cubemap,
-				baregl::types::EFramebufferAttachment::COLOR,
-				faceIndex, // Each color attachment is a face of the cubemap
-				faceIndex // Each face of the cubemap is accessed by its layer index
-			);
-		}
+		// The cubemap is attached once; the targeted face (layer) is selected
+		// at render time with Framebuffer::SetLayer.
+		m_framebuffers[i].Attach(cubemap, OvRendering::Types::EFramebufferAttachment::COLOR);
 
 		// Depth buffer
-		const auto renderbuffer = std::make_shared<baregl::Renderbuffer>();
-		const auto internalFormat = baregl::types::EInternalFormat::DEPTH_COMPONENT;
+		const auto renderbuffer = std::make_shared<OvRendering::Graphics::Renderbuffer>();
+		const auto internalFormat = OvRendering::Types::EInternalFormat::DEPTH_COMPONENT;
 		renderbuffer->Allocate(m_resolution, m_resolution, internalFormat);
-		m_framebuffers[i].Attach(renderbuffer, baregl::types::EFramebufferAttachment::DEPTH);
+		m_framebuffers[i].Attach(renderbuffer, OvRendering::Types::EFramebufferAttachment::DEPTH);
 
 		// Validation
 		m_framebuffers[i].Validate();
@@ -456,7 +451,7 @@ void OvCore::ECS::Components::CReflectionProbe::_PrepareUBO()
 
 	static_assert(sizeof(uboDataPage) == kUBOSize, "UBO data size mismatch");
 
-	m_uniformBuffer->Upload(&uboDataPage);
+	std::memcpy(m_uboData.data(), &uboDataPage, sizeof(uboDataPage));
 }
 
 std::vector<uint32_t> OvCore::ECS::Components::CReflectionProbe::_GetCaptureFaceIndices()
@@ -513,7 +508,7 @@ std::vector<uint32_t> OvCore::ECS::Components::CReflectionProbe::_GetCaptureFace
 	return faceIndices;
 }
 
-baregl::Framebuffer& OvCore::ECS::Components::CReflectionProbe::_GetTargetFramebuffer() const
+OvRendering::Graphics::Framebuffer& OvCore::ECS::Components::CReflectionProbe::_GetTargetFramebuffer() const
 {
 	auto& framebuffer =
 		_IsDoubleBuffered() ?
@@ -524,10 +519,9 @@ baregl::Framebuffer& OvCore::ECS::Components::CReflectionProbe::_GetTargetFrameb
 	return framebuffer;
 }
 
-baregl::Buffer& OvCore::ECS::Components::CReflectionProbe::_GetUniformBuffer() const
+const std::byte* OvCore::ECS::Components::CReflectionProbe::_GetUBOData() const
 {
-	OVASSERT(m_uniformBuffer != nullptr, "Uniform buffer is not initialized");
-	return *m_uniformBuffer;
+	return m_uboData.data();
 }
 
 bool OvCore::ECS::Components::CReflectionProbe::_IsDoubleBuffered() const

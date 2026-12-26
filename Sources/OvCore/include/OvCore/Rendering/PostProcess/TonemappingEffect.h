@@ -59,8 +59,8 @@ namespace OvCore::Rendering::PostProcess
 		*/
 		virtual void Draw(
 			OvRendering::Data::PipelineState p_pso,
-			baregl::Framebuffer& p_src,
-			baregl::Framebuffer& p_dst,
+			OvRendering::Graphics::Framebuffer& p_src,
+			OvRendering::Graphics::Framebuffer& p_dst,
 			const EffectSettings& p_settings
 		) override;
 

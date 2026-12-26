@@ -12,8 +12,8 @@ void OvUI::Modules::Canvas::Draw()
 {
 	if (!m_panels.empty())
 	{
-		ImGui_ImplOpenGL3_NewFrame();
-		ImGui_ImplGlfw_NewFrame();
+		ImGui_ImplVulkan_NewFrame();
+		ImGui_ImplSDL3_NewFrame();
 		ImGui::NewFrame();
 
 		if (m_isDockspace)

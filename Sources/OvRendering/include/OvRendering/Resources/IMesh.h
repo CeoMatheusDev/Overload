@@ -6,8 +6,8 @@
 
 #pragma once
 
-#include <baregl/VertexArray.h>
 #include <OvRendering/Geometry/BoundingSphere.h>
+#include <OvRendering/Graphics/VertexArray.h>
 
 namespace OvRendering::Resources
 {
@@ -22,5 +22,13 @@ namespace OvRendering::Resources
 		virtual uint32_t GetVertexCount() const = 0;
 		virtual uint32_t GetIndexCount() const = 0;
 		virtual const OvRendering::Geometry::BoundingSphere& GetBoundingSphere() const = 0;
+
+		/**
+		* Returns the vertex array used to draw this mesh (nullptr if not supported)
+		*/
+		virtual const OvRendering::Graphics::VertexArray* GetVertexArray() const
+		{
+			return nullptr;
+		}
 	};
 }

@@ -99,16 +99,16 @@ namespace
 		}.GenerateMatrix();
 	}
 
-	std::unique_ptr<baregl::Buffer> CreateDebugLightBuffer()
+	std::unique_ptr<OvRendering::Graphics::Buffer> CreateDebugLightBuffer()
 	{
-		auto lightBuffer = std::make_unique<baregl::Buffer>();
+		auto lightBuffer = std::make_unique<OvRendering::Graphics::Buffer>();
 
 		const auto lightMatrices = std::to_array<OvMaths::FMatrix4>({
 			CreateDebugDirectionalLight(),
 			CreateDebugAmbientLight()
 		});
 
-		lightBuffer->Allocate(sizeof(lightMatrices), baregl::types::EAccessSpecifier::STATIC_READ);
+		lightBuffer->Allocate(sizeof(lightMatrices), OvRendering::Types::EAccessSpecifier::STATIC_READ);
 		lightBuffer->Upload(lightMatrices.data());
 
 		return lightBuffer;
@@ -146,7 +146,7 @@ protected:
 
 		// Override the light buffer with fake lights
 		m_fakeLightsBuffer->Bind(
-			baregl::types::EBufferType::SHADER_STORAGE,
+			OvRendering::Types::EBufferType::SHADER_STORAGE,
 			lightingRenderFeature ?
 			lightingRenderFeature->GetBufferBindingPoint() :
 			0
@@ -177,7 +177,7 @@ protected:
 
 private:
 	OvCore::Resources::Material m_cameraMaterial;
-	std::unique_ptr<baregl::Buffer> m_fakeLightsBuffer;
+	std::unique_ptr<OvRendering::Graphics::Buffer> m_fakeLightsBuffer;
 };
 
 class DebugReflectionProbesRenderPass : public OvRendering::Core::ARenderPass
@@ -212,7 +212,7 @@ protected:
 
 		// Override the light buffer with fake lights
 		m_fakeLightsBuffer->Bind(
-			baregl::types::EBufferType::SHADER_STORAGE,
+			OvRendering::Types::EBufferType::SHADER_STORAGE,
 			lightingRenderFeature ?
 			lightingRenderFeature->GetBufferBindingPoint() :
 			0
@@ -255,7 +255,7 @@ protected:
 
 private:
 	OvCore::Resources::Material m_reflectiveMaterial;
-	std::unique_ptr<baregl::Buffer> m_fakeLightsBuffer;
+	std::unique_ptr<OvRendering::Graphics::Buffer> m_fakeLightsBuffer;
 };
 
 class DebugLightsRenderPass : public OvRendering::Core::ARenderPass

@@ -36,10 +36,10 @@ namespace OvRendering::Resources::Loaders
 		*/
 		static Texture* Create(
 			const std::string& p_filepath,
-			baregl::types::ETextureFilteringMode p_minFilter,
-			baregl::types::ETextureFilteringMode p_magFilter,
-			baregl::types::ETextureWrapMode p_horizontalWrapMode,
-			baregl::types::ETextureWrapMode p_verticalWrapMode,
+			Types::ETextureFilteringMode p_minFilter,
+			Types::ETextureFilteringMode p_magFilter,
+			Types::ETextureWrapMode p_horizontalWrapMode,
+			Types::ETextureWrapMode p_verticalWrapMode,
 			bool p_generateMipmap
 		);
 
@@ -67,10 +67,10 @@ namespace OvRendering::Resources::Loaders
 			const uint8_t* p_data,
 			uint32_t p_width,
 			uint32_t p_height,
-			baregl::types::ETextureFilteringMode p_minFilter,
-			baregl::types::ETextureFilteringMode p_magFilter,
-			baregl::types::ETextureWrapMode p_horizontalWrapMode,
-			baregl::types::ETextureWrapMode p_verticalWrapMode,
+			Types::ETextureFilteringMode p_minFilter,
+			Types::ETextureFilteringMode p_magFilter,
+			Types::ETextureWrapMode p_horizontalWrapMode,
+			Types::ETextureWrapMode p_verticalWrapMode,
 			bool p_generateMipmap
 		);
 
@@ -87,10 +87,10 @@ namespace OvRendering::Resources::Loaders
 		static Texture* CreateFromEncodedMemory(
 			const uint8_t* p_data,
 			size_t p_size,
-			baregl::types::ETextureFilteringMode p_minFilter,
-			baregl::types::ETextureFilteringMode p_magFilter,
-			baregl::types::ETextureWrapMode p_horizontalWrapMode,
-			baregl::types::ETextureWrapMode p_verticalWrapMode,
+			Types::ETextureFilteringMode p_minFilter,
+			Types::ETextureFilteringMode p_magFilter,
+			Types::ETextureWrapMode p_horizontalWrapMode,
+			Types::ETextureWrapMode p_verticalWrapMode,
 			bool p_generateMipmap
 		);
 
@@ -107,10 +107,10 @@ namespace OvRendering::Resources::Loaders
 		static void Reload(
 			Texture& p_texture,
 			const std::string& p_filePath,
-			baregl::types::ETextureFilteringMode p_minFilter,
-			baregl::types::ETextureFilteringMode p_magFilter,
-			baregl::types::ETextureWrapMode p_horizontalWrapMode,
-			baregl::types::ETextureWrapMode p_verticalWrapMode,
+			Types::ETextureFilteringMode p_minFilter,
+			Types::ETextureFilteringMode p_magFilter,
+			Types::ETextureWrapMode p_horizontalWrapMode,
+			Types::ETextureWrapMode p_verticalWrapMode,
 			bool p_generateMipmap
 		);
 
@@ -131,10 +131,10 @@ namespace OvRendering::Resources::Loaders
 			const uint8_t* p_data,
 			uint32_t p_width,
 			uint32_t p_height,
-			baregl::types::ETextureFilteringMode p_minFilter,
-			baregl::types::ETextureFilteringMode p_magFilter,
-			baregl::types::ETextureWrapMode p_horizontalWrapMode,
-			baregl::types::ETextureWrapMode p_verticalWrapMode,
+			Types::ETextureFilteringMode p_minFilter,
+			Types::ETextureFilteringMode p_magFilter,
+			Types::ETextureWrapMode p_horizontalWrapMode,
+			Types::ETextureWrapMode p_verticalWrapMode,
 			bool p_generateMipmap
 		);
 
@@ -153,10 +153,10 @@ namespace OvRendering::Resources::Loaders
 			Texture& p_texture,
 			const uint8_t* p_data,
 			size_t p_size,
-			baregl::types::ETextureFilteringMode p_minFilter,
-			baregl::types::ETextureFilteringMode p_magFilter,
-			baregl::types::ETextureWrapMode p_horizontalWrapMode,
-			baregl::types::ETextureWrapMode p_verticalWrapMode,
+			Types::ETextureFilteringMode p_minFilter,
+			Types::ETextureFilteringMode p_magFilter,
+			Types::ETextureWrapMode p_horizontalWrapMode,
+			Types::ETextureWrapMode p_verticalWrapMode,
 			bool p_generateMipmap
 		);
 

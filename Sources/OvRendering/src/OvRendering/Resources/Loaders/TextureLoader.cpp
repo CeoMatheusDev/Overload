@@ -14,20 +14,22 @@
 
 namespace
 {
+	using namespace OvRendering;
+
 	void PrepareTexture(
-		baregl::Texture& p_texture,
+		Graphics::Texture& p_texture,
 		const void* p_data,
-		baregl::types::ETextureFilteringMode p_minFilter,
-		baregl::types::ETextureFilteringMode p_magFilter,
-		baregl::types::ETextureWrapMode p_horizontalWrapMode,
-		baregl::types::ETextureWrapMode p_verticalWrapMode,
+		Types::ETextureFilteringMode p_minFilter,
+		Types::ETextureFilteringMode p_magFilter,
+		Types::ETextureWrapMode p_horizontalWrapMode,
+		Types::ETextureWrapMode p_verticalWrapMode,
 		uint32_t p_width,
 		uint32_t p_height,
 		bool p_generateMipmap,
 		bool p_hdr
 	)
 	{
-		using namespace baregl::types;
+		using namespace Types;
 
 		p_texture.Allocate({
 			.width = p_width,
@@ -51,17 +53,17 @@ namespace
 
 OvRendering::Resources::Texture* OvRendering::Resources::Loaders::TextureLoader::Create(
 	const std::string& p_filepath,
-	baregl::types::ETextureFilteringMode p_minFilter,
-	baregl::types::ETextureFilteringMode p_magFilter,
-	baregl::types::ETextureWrapMode p_horizontalWrapMode,
-	baregl::types::ETextureWrapMode p_verticalWrapMode,
+	OvRendering::Types::ETextureFilteringMode p_minFilter,
+	OvRendering::Types::ETextureFilteringMode p_magFilter,
+	OvRendering::Types::ETextureWrapMode p_horizontalWrapMode,
+	OvRendering::Types::ETextureWrapMode p_verticalWrapMode,
 	bool p_generateMipmap
 )
 {
 	if (Data::Image image{ p_filepath })
 	{
-		auto texture = std::make_unique<baregl::Texture>(
-			baregl::types::ETextureType::TEXTURE_2D,
+		auto texture = std::make_unique<Graphics::Texture>(
+			Types::ETextureType::TEXTURE_2D,
 			OvTools::Utils::PathParser::GetElementName(p_filepath)
 		);
 
@@ -95,10 +97,10 @@ OvRendering::Resources::Texture* OvRendering::Resources::Loaders::TextureLoader:
 
 	return OvRendering::Resources::Loaders::TextureLoader::CreateFromMemory(
 		colorData.data(), 1, 1,
-		baregl::types::ETextureFilteringMode::NEAREST,
-		baregl::types::ETextureFilteringMode::NEAREST,
-		baregl::types::ETextureWrapMode::REPEAT,
-		baregl::types::ETextureWrapMode::REPEAT,
+		OvRendering::Types::ETextureFilteringMode::NEAREST,
+		OvRendering::Types::ETextureFilteringMode::NEAREST,
+		OvRendering::Types::ETextureWrapMode::REPEAT,
+		OvRendering::Types::ETextureWrapMode::REPEAT,
 		false
 	);
 }
@@ -107,14 +109,14 @@ OvRendering::Resources::Texture* OvRendering::Resources::Loaders::TextureLoader:
 	const uint8_t* p_data,
 	uint32_t p_width,
 	uint32_t p_height,
-	baregl::types::ETextureFilteringMode p_minFilter,
-	baregl::types::ETextureFilteringMode p_magFilter,
-	baregl::types::ETextureWrapMode p_horizontalWrapMode,
-	baregl::types::ETextureWrapMode p_verticalWrapMode,
+	OvRendering::Types::ETextureFilteringMode p_minFilter,
+	OvRendering::Types::ETextureFilteringMode p_magFilter,
+	OvRendering::Types::ETextureWrapMode p_horizontalWrapMode,
+	OvRendering::Types::ETextureWrapMode p_verticalWrapMode,
 	bool p_generateMipmap
 )
 {
-	auto texture = std::make_unique<baregl::Texture>(baregl::types::ETextureType::TEXTURE_2D, "FromMemory");
+	auto texture = std::make_unique<Graphics::Texture>(Types::ETextureType::TEXTURE_2D, "FromMemory");
 
 	PrepareTexture(
 		*texture,
@@ -135,16 +137,16 @@ OvRendering::Resources::Texture* OvRendering::Resources::Loaders::TextureLoader:
 OvRendering::Resources::Texture* OvRendering::Resources::Loaders::TextureLoader::CreateFromEncodedMemory(
 	const uint8_t* p_data,
 	size_t p_size,
-	baregl::types::ETextureFilteringMode p_minFilter,
-	baregl::types::ETextureFilteringMode p_magFilter,
-	baregl::types::ETextureWrapMode p_horizontalWrapMode,
-	baregl::types::ETextureWrapMode p_verticalWrapMode,
+	OvRendering::Types::ETextureFilteringMode p_minFilter,
+	OvRendering::Types::ETextureFilteringMode p_magFilter,
+	OvRendering::Types::ETextureWrapMode p_horizontalWrapMode,
+	OvRendering::Types::ETextureWrapMode p_verticalWrapMode,
 	bool p_generateMipmap
 )
 {
 	if (Data::Image image{ p_data, p_size })
 	{
-		auto texture = std::make_unique<baregl::Texture>(baregl::types::ETextureType::TEXTURE_2D, "FromEncodedMemory");
+		auto texture = std::make_unique<Graphics::Texture>(Types::ETextureType::TEXTURE_2D, "FromEncodedMemory");
 
 		PrepareTexture(
 			*texture,
@@ -168,17 +170,17 @@ OvRendering::Resources::Texture* OvRendering::Resources::Loaders::TextureLoader:
 void OvRendering::Resources::Loaders::TextureLoader::Reload(
 	Texture& p_texture,
 	const std::string& p_filePath,
-	baregl::types::ETextureFilteringMode p_minFilter,
-	baregl::types::ETextureFilteringMode p_magFilter,
-	baregl::types::ETextureWrapMode p_horizontalWrapMode,
-	baregl::types::ETextureWrapMode p_verticalWrapMode,
+	OvRendering::Types::ETextureFilteringMode p_minFilter,
+	OvRendering::Types::ETextureFilteringMode p_magFilter,
+	OvRendering::Types::ETextureWrapMode p_horizontalWrapMode,
+	OvRendering::Types::ETextureWrapMode p_verticalWrapMode,
 	bool p_generateMipmap
 )
 {
 	if (Data::Image image{ p_filePath })
 	{
-		auto texture = std::make_unique<baregl::Texture>(
-			baregl::types::ETextureType::TEXTURE_2D,
+		auto texture = std::make_unique<Graphics::Texture>(
+			Types::ETextureType::TEXTURE_2D,
 			OvTools::Utils::PathParser::GetElementName(p_filePath)
 		);
 
@@ -204,14 +206,14 @@ void OvRendering::Resources::Loaders::TextureLoader::ReloadFromMemory(
 	const uint8_t* p_data,
 	uint32_t p_width,
 	uint32_t p_height,
-	baregl::types::ETextureFilteringMode p_minFilter,
-	baregl::types::ETextureFilteringMode p_magFilter,
-	baregl::types::ETextureWrapMode p_horizontalWrapMode,
-	baregl::types::ETextureWrapMode p_verticalWrapMode,
+	OvRendering::Types::ETextureFilteringMode p_minFilter,
+	OvRendering::Types::ETextureFilteringMode p_magFilter,
+	OvRendering::Types::ETextureWrapMode p_horizontalWrapMode,
+	OvRendering::Types::ETextureWrapMode p_verticalWrapMode,
 	bool p_generateMipmap
 )
 {
-	auto texture = std::make_unique<baregl::Texture>(baregl::types::ETextureType::TEXTURE_2D, "FromMemory");
+	auto texture = std::make_unique<Graphics::Texture>(Types::ETextureType::TEXTURE_2D, "FromMemory");
 
 	PrepareTexture(
 		*texture,
@@ -233,16 +235,16 @@ void OvRendering::Resources::Loaders::TextureLoader::ReloadFromEncodedMemory(
 	Texture& p_texture,
 	const uint8_t* p_data,
 	size_t p_size,
-	baregl::types::ETextureFilteringMode p_minFilter,
-	baregl::types::ETextureFilteringMode p_magFilter,
-	baregl::types::ETextureWrapMode p_horizontalWrapMode,
-	baregl::types::ETextureWrapMode p_verticalWrapMode,
+	OvRendering::Types::ETextureFilteringMode p_minFilter,
+	OvRendering::Types::ETextureFilteringMode p_magFilter,
+	OvRendering::Types::ETextureWrapMode p_horizontalWrapMode,
+	OvRendering::Types::ETextureWrapMode p_verticalWrapMode,
 	bool p_generateMipmap
 )
 {
 	if (Data::Image image{ p_data, p_size })
 	{
-		auto texture = std::make_unique<baregl::Texture>(baregl::types::ETextureType::TEXTURE_2D, "FromEncodedMemory");
+		auto texture = std::make_unique<Graphics::Texture>(Types::ETextureType::TEXTURE_2D, "FromEncodedMemory");
 
 		PrepareTexture(
 			*texture,

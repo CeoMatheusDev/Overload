@@ -8,7 +8,7 @@
 
 #include <OvCore/Rendering/PostProcess/AEffect.h>
 #include <OvRendering/Data/Material.h>
-#include <baregl/Framebuffer.h>
+#include <OvRendering/Graphics/Framebuffer.h>
 
 namespace OvCore::Rendering::PostProcess
 {
@@ -58,14 +58,14 @@ namespace OvCore::Rendering::PostProcess
 		*/
 		virtual void Draw(
 			OvRendering::Data::PipelineState p_pso,
-			baregl::Framebuffer& p_src,
-			baregl::Framebuffer& p_dst,
+			OvRendering::Graphics::Framebuffer& p_src,
+			OvRendering::Graphics::Framebuffer& p_dst,
 			const EffectSettings& p_settings
 		) override;
 
 	private:
-		std::array<baregl::Framebuffer, BloomConstants::kMaxPassCount> m_bloomSamplingBuffers;
-		baregl::Framebuffer m_bloomOutputBuffer;
+		std::array<OvRendering::Graphics::Framebuffer, BloomConstants::kMaxPassCount> m_bloomSamplingBuffers;
+		OvRendering::Graphics::Framebuffer m_bloomOutputBuffer;
 		OvRendering::Data::Material m_downsamplingMaterial;
 		OvRendering::Data::Material m_upsamplingMaterial;
 		OvRendering::Data::Material m_bloomMaterial;

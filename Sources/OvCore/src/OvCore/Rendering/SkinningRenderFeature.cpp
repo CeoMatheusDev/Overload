@@ -6,6 +6,8 @@
 
 #include <string>
 
+#include <OvRendering/Context/Driver.h>
+
 #include <OvCore/Rendering/SkinningDrawableDescriptor.h>
 #include <OvCore/Rendering/SkinningRenderFeature.h>
 #include <OvCore/Rendering/SkinningUtils.h>
@@ -23,12 +25,8 @@ OvCore::Rendering::SkinningRenderFeature::SkinningRenderFeature(
 	ARenderFeature(p_renderer, p_executionPolicy),
 	m_bufferBindingPoint(p_bufferBindingPoint)
 {
-	for (auto& skinningBuffer : m_skinningBuffers)
-	{
-		skinningBuffer = std::make_unique<baregl::Buffer>();
-	}
-
-	m_identityBuffer = std::make_unique<baregl::Buffer>();
+	// Skinning palettes are uploaded through the driver global buffers
+	// (set 1, binding 9), triple-buffered by frame slot.
 }
 
 uint32_t OvCore::Rendering::SkinningRenderFeature::GetBufferBindingPoint() const
@@ -43,13 +41,6 @@ void OvCore::Rendering::SkinningRenderFeature::OnBeginFrame(const OvRendering::D
 
 	m_lastUploaded = {};
 	m_bound = {};
-
-	if (m_identityBuffer->GetSize() == 0)
-	{
-		const auto identity = OvMaths::FMatrix4::Transpose(OvMaths::FMatrix4::Identity);
-		m_identityBuffer->Allocate(sizeof(OvMaths::FMatrix4), baregl::types::EAccessSpecifier::STATIC_DRAW);
-		m_identityBuffer->Upload(&identity);
-	}
 }
 
 void OvCore::Rendering::SkinningRenderFeature::OnEndFrame()
@@ -89,20 +80,19 @@ void OvCore::Rendering::SkinningRenderFeature::OnBeforeDraw(
 		m_lastUploaded.count != skinningDescriptor->count ||
 		m_lastUploaded.poseVersion != skinningDescriptor->poseVersion;
 
-	auto& skinningBuffer = GetCurrentSkinningBuffer();
-
 	if (mustUpload)
 	{
 		const auto uploadSize = static_cast<uint64_t>(skinningDescriptor->count) * sizeof(OvMaths::FMatrix4);
-		if (skinningBuffer.GetSize() < uploadSize)
-		{
-			skinningBuffer.Allocate(uploadSize, baregl::types::EAccessSpecifier::STREAM_DRAW);
-		}
 
-		skinningBuffer.Upload(skinningDescriptor->matrices, baregl::data::BufferMemoryRange{
-			.offset = 0,
-			.size = uploadSize
-		});
+		if (auto* driver = OvRendering::Context::Driver::GetInstance())
+		{
+			driver->UploadGlobalBuffer(
+				OvRendering::Context::Driver::kGlobalBindingSkinningSSBO,
+				VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+				skinningDescriptor->matrices,
+				uploadSize
+			);
+		}
 
 		m_lastUploaded = { skinningDescriptor->matrices, skinningDescriptor->count, skinningDescriptor->poseVersion };
 	}
@@ -115,21 +105,28 @@ void OvCore::Rendering::SkinningRenderFeature::OnBeforeDraw(
 
 	if (mustBindSkinningPalette)
 	{
-		skinningBuffer.Bind(baregl::types::EBufferType::SHADER_STORAGE, m_bufferBindingPoint);
+		// Already uploaded above (or in a previous draw of this frame):
+		// the global descriptor set points at the current frame slot buffer.
 		m_bound = { EBoundPalette::SKINNING, skinningDescriptor->matrices, skinningDescriptor->count, skinningDescriptor->poseVersion };
 	}
-}
-
-baregl::Buffer& OvCore::Rendering::SkinningRenderFeature::GetCurrentSkinningBuffer() const
-{
-	return *m_skinningBuffers[m_skinningBufferIndex];
 }
 
 void OvCore::Rendering::SkinningRenderFeature::BindIdentityPalette() const
 {
 	if (m_bound.type != EBoundPalette::IDENTITY)
 	{
-		m_identityBuffer->Bind(baregl::types::EBufferType::SHADER_STORAGE, m_bufferBindingPoint);
+		const auto identity = OvMaths::FMatrix4::Transpose(OvMaths::FMatrix4::Identity);
+
+		if (auto* driver = OvRendering::Context::Driver::GetInstance())
+		{
+			driver->UploadGlobalBuffer(
+				OvRendering::Context::Driver::kGlobalBindingSkinningSSBO,
+				VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+				&identity,
+				sizeof(identity)
+			);
+		}
+
 		m_bound = { EBoundPalette::IDENTITY };
 	}
 }

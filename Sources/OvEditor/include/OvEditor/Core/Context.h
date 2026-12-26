@@ -10,7 +10,7 @@
 #include <filesystem>
 #include <variant>
 
-#include <baregl/Buffer.h>
+#include <OvRendering/Graphics/Buffer.h>
 
 #include <OvAudio/Core/AudioEngine.h>
 #include <OvCore/ResourceManagement/MaterialManager.h>

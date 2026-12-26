@@ -66,7 +66,7 @@ namespace OvEditor::Rendering
 		);
 
 	private:
-		baregl::Framebuffer m_actorPickingFramebuffer;
+		OvRendering::Graphics::Framebuffer m_actorPickingFramebuffer;
 		OvCore::Resources::Material m_actorPickingFallbackMaterial;
 		OvCore::Resources::Material m_reflectionProbeMaterial;
 		OvCore::Resources::Material m_lightMaterial;

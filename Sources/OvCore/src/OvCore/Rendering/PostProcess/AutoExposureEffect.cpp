@@ -45,8 +45,8 @@ OvCore::Rendering::PostProcess::AutoExposureEffect::AutoExposureEffect(
 
 void OvCore::Rendering::PostProcess::AutoExposureEffect::Draw(
 	OvRendering::Data::PipelineState p_pso,
-	baregl::Framebuffer& p_src,
-	baregl::Framebuffer& p_dst,
+	OvRendering::Graphics::Framebuffer& p_src,
+	OvRendering::Graphics::Framebuffer& p_dst,
 	const EffectSettings& p_settings
 )
 {
@@ -60,8 +60,8 @@ void OvCore::Rendering::PostProcess::AutoExposureEffect::Draw(
 	m_luminanceMaterial.SetProperty("_CenterWeightBias", autoExposureSettings.centerWeightBias, true);
 	m_renderer.Blit(p_pso, p_src, m_luminanceBuffer, m_luminanceMaterial,
 		OvRendering::Settings::EBlitFlags::DEFAULT & ~OvRendering::Settings::EBlitFlags::RESIZE_DST_TO_MATCH_SRC);
-	const auto luminanceTex = m_luminanceBuffer.GetAttachment<baregl::Texture>(baregl::types::EFramebufferAttachment::COLOR);
-	luminanceTex.value().get().GenerateMipmaps();
+	const auto luminanceTex = m_luminanceBuffer.GetAttachment<OvRendering::Graphics::Texture>(OvRendering::Types::EFramebufferAttachment::COLOR);
+	luminanceTex->GenerateMipmaps();
 
 	float elapsedTime = 1.0f;
 	auto currentTime = std::chrono::high_resolution_clock::now();
@@ -78,7 +78,7 @@ void OvCore::Rendering::PostProcess::AutoExposureEffect::Draw(
 	++m_exposurePingPongBuffer;
 
 	// Exposure adaptation
-	m_exposureMaterial.SetProperty("_LuminanceTexture", &luminanceTex.value().get(), true);
+	m_exposureMaterial.SetProperty("_LuminanceTexture", luminanceTex, true);
 	m_exposureMaterial.SetProperty("_MinLuminanceEV", autoExposureSettings.minLuminanceEV, true);
 	m_exposureMaterial.SetProperty("_MaxLuminanceEV", autoExposureSettings.maxLuminanceEV, true);
 	m_exposureMaterial.SetProperty("_ExposureCompensationEV", autoExposureSettings.exposureCompensationEV, true);
@@ -89,8 +89,8 @@ void OvCore::Rendering::PostProcess::AutoExposureEffect::Draw(
 	m_renderer.Blit(p_pso, previousExposure, currentExposure, m_exposureMaterial);
 
 	// Apply the exposure to the final image
-	const auto exposureTex = currentExposure.GetAttachment<baregl::Texture>(baregl::types::EFramebufferAttachment::COLOR);
-	m_compensationMaterial.SetProperty("_ExposureTexture", &exposureTex.value().get(), true);
+	const auto exposureTex = currentExposure.GetAttachment<OvRendering::Graphics::Texture>(OvRendering::Types::EFramebufferAttachment::COLOR);
+	m_compensationMaterial.SetProperty("_ExposureTexture", exposureTex, true);
 	m_renderer.Blit(p_pso, p_src, p_dst, m_compensationMaterial);
 
 	m_firstFrame = false;

@@ -7,9 +7,6 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
-#include <GLFW/glfw3.h>
-#define GLFW_EXPOSE_NATIVE_X11
-#include <GLFW/glfw3native.h>
 #include <cstdio>
 #include <memory>
 #include <array>
@@ -48,14 +45,10 @@ void OvWindowing::Dialogs::MessageBox::Spawn()
 	m_userResult = static_cast<EUserAction>(msgboxID);
 #else
 	// Linux implementation using zenity
+	// @note The dialog is no longer attached to the application window: the
+	// previous GLFW-based implementation used the native X11 window id for
+	// zenity's --attach option, which SDL3 does not expose portably.
 	std::string attachArg;
-	GLFWwindow* glfwWin = glfwGetCurrentContext();
-	if (glfwWin)
-	{
-		unsigned long xid = (unsigned long)glfwGetX11Window(glfwWin);
-		if (xid != 0)
-			attachArg = " --attach=" + std::to_string(xid);
-	}
 
 	// For single-button (OK only) layouts, use the typed dialog (--info/--warning/--error).
 	// These don't support extra button labels but always show a single OK button.

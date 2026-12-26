@@ -16,8 +16,8 @@ OvCore::Rendering::PostProcess::FXAAEffect::FXAAEffect(OvRendering::Core::Compos
 
 void OvCore::Rendering::PostProcess::FXAAEffect::Draw(
 	OvRendering::Data::PipelineState p_pso,
-	baregl::Framebuffer& p_src,
-	baregl::Framebuffer& p_dst,
+	OvRendering::Graphics::Framebuffer& p_src,
+	OvRendering::Graphics::Framebuffer& p_dst,
 	const EffectSettings& p_settings
 )
 {

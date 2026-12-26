@@ -80,7 +80,7 @@ void OvCore::Rendering::ReflectionRenderPass::Draw(OvRendering::Data::PipelineSt
 			reflectionCamera.SetRotation(OvMaths::FQuaternion{ kCubeFaceRotations[faceIndex] });
 			reflectionCamera.CacheMatrices(width, height);
 			engineBufferRenderFeature.SetCamera(reflectionCamera);
-			targetFramebuffer.SetTargetDrawBuffer(faceIndex);
+			targetFramebuffer.SetLayer(faceIndex);
 			m_renderer.Clear(true, true, true);
 			_DrawReflections(p_pso, reflectionCamera);
 

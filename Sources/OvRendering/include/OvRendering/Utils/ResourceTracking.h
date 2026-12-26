@@ -8,7 +8,7 @@
 
 #include <span>
 
-#include <baregl/Texture.h>
+#include <OvRendering/Graphics/Texture.h>
 #include <OvTools/Utils/OptRef.h>
 #include <OvTools/Eventing/Event.h>
 
@@ -20,7 +20,7 @@ namespace OvRendering::Utils::ResourceTracking
 	struct TextureRegistryEntryDesc
 	{
 		const uint32_t id;
-		const baregl::Texture* texture;
+		const Graphics::Texture* texture;
 	};
 
 	extern OvTools::Eventing::Event<const TextureRegistryEntryDesc&> TextureAddedEvent;
@@ -28,18 +28,29 @@ namespace OvRendering::Utils::ResourceTracking
 
 	/**
 	* Start tracking resource events
+	* @note Kept for API compatibility: tracking is now driven directly by
+	* OvRendering::Graphics::Texture (Vulkan), this call is a no-op anchor.
 	*/
 	void TrackResources();
+
+	/**
+	* Notifies the tracker that a texture was created (called by Graphics::Texture)
+	*/
+	void NotifyTextureCreated(const Graphics::Texture& p_texture);
+
+	/**
+	* Notifies the tracker that a texture was destroyed (called by Graphics::Texture)
+	*/
+	void NotifyTextureDestroyed(const Graphics::Texture& p_texture);
 
 	/**
 	* Returns the texture associated with the given id
 	* @param p_id
 	*/
-	OvTools::Utils::OptRef<const baregl::Texture> GetTexture(uint32_t p_id);
+	OvTools::Utils::OptRef<const Graphics::Texture> GetTexture(uint32_t p_id);
 
 	/**
 	* Returns all the texture ids
 	*/
 	std::span<const uint32_t> GetTextureIDs();
 }
-

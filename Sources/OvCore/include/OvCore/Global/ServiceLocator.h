@@ -7,6 +7,7 @@
 #pragma once
 
 #include <any>
+#include <cstddef>
 #include <unordered_map>
 
 
@@ -41,6 +42,6 @@ namespace OvCore::Global
 		}
 
 	private:
-		static std::unordered_map<size_t, std::any> __SERVICES;
+		static std::unordered_map<std::size_t, std::any> __SERVICES;
 	};
 }

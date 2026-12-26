@@ -6,14 +6,19 @@
 
 #include "OvDebug/Logger.h"
 #include <OvDebug/Assertion.h>
+#include <OvRendering/Context/Driver.h>
 #include <OvUI/Core/UIManager.h>
 #include <OvUI/Styling/Style.h>
 #include <OvWindowing/Window.h>
 
+#include <format>
+
 #include <imgui.h>
+#include <imgui_impl_sdl3.h>
+#include <imgui_impl_vulkan.h>
 #include <optional>
 
-OvUI::Core::UIManager::UIManager(OvWindowing::Window& p_window, Styling::EStyle p_style, std::string_view p_glslVersion) :
+OvUI::Core::UIManager::UIManager(OvWindowing::Window& p_window, Styling::EStyle p_style) :
 	m_window(p_window)
 {
 	ImGui::CreateContext();
@@ -22,9 +27,35 @@ OvUI::Core::UIManager::UIManager(OvWindowing::Window& p_window, Styling::EStyle 
 	EnableDocking(false);
 
 	ApplyStyle(p_style);
-	
-	ImGui_ImplGlfw_InitForOpenGL(m_window.GetGlfwWindow(), true);
-	ImGui_ImplOpenGL3_Init(p_glslVersion.data());
+
+	// SDL3 + Vulkan backends. The Vulkan device objects come from the
+	// rendering driver, which must be created before the UI manager.
+	auto* driver = OvRendering::Context::Driver::GetInstance();
+	OVASSERT(driver != nullptr, "Cannot initialize ImGui Vulkan backend without a valid Driver instance");
+
+	ImGui_ImplSDL3_InitForVulkan(m_window.GetSdlWindow());
+
+	ImGui_ImplVulkan_InitInfo initInfo = {};
+	initInfo.ApiVersion = VK_API_VERSION_1_2;
+	initInfo.Instance = driver->GetVkInstance();
+	initInfo.PhysicalDevice = driver->GetVkPhysicalDevice();
+	initInfo.Device = driver->GetVkDevice();
+	initInfo.QueueFamily = driver->GetQueueFamily();
+	initInfo.Queue = driver->GetVkQueue();
+	initInfo.DescriptorPool = driver->GetDescriptorPool();
+	initInfo.MinImageCount = 2;
+	initInfo.ImageCount = driver->GetSwapchainImageCount();
+	initInfo.PipelineInfoMain.RenderPass = driver->GetBackbufferRenderPass();
+	initInfo.PipelineInfoMain.Subpass = 0;
+	initInfo.PipelineInfoMain.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+	initInfo.UseDynamicRendering = false;
+	initInfo.Allocator = nullptr;
+	initInfo.CheckVkResultFn = [](VkResult err) {
+		if (err != VK_SUCCESS)
+			OVLOG_ERROR(std::format("ImGui Vulkan backend error: {}", static_cast<int>(err)));
+	};
+
+	ImGui_ImplVulkan_Init(&initInfo);
 
 	m_contentScaleChangedListener = m_window.ContentScaleChangedEvent += [this](float x, float y) {
 		if (m_dpiAware)
@@ -38,8 +69,8 @@ OvUI::Core::UIManager::~UIManager()
 {
 	m_window.ContentScaleChangedEvent -= m_contentScaleChangedListener;
 
-	ImGui_ImplOpenGL3_Shutdown();
-	ImGui_ImplGlfw_Shutdown();
+	ImGui_ImplVulkan_Shutdown();
+	ImGui_ImplSDL3_Shutdown();
 	ImGui::DestroyContext();
 }
 
@@ -220,7 +251,16 @@ void OvUI::Core::UIManager::Render()
 	if (m_currentCanvas)
 	{
 		m_currentCanvas->Draw();
-		ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+		if (auto* driver = OvRendering::Context::Driver::GetInstance())
+		{
+			bool isFramebuffer = false;
+			if (auto commandBuffer = driver->GetRecordCommandBuffer(isFramebuffer))
+			{
+				driver->EnsureRenderPassStarted();
+				ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
+			}
+		}
 	}
 }
 

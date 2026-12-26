@@ -16,7 +16,15 @@ project "OvGame"
 
 	includedirs {
 		-- Dependencies
-		dependdir .. "baregl/include",
+		dependdir .. "Vulkan-Headers/include",
+		dependdir .. "SDL3/include",
+		filter { "system:windows" }
+		dependdir .. "SDL3Project/windows",
+		filter { "system:linux" }
+		dependdir .. "SDL3Project/linux",
+		filter {},
+		dependdir .. "glslang",
+		dependdir .. "glslangProject/include",
 		dependdir .. "ImGui/include",
 		dependdir .. "tracy",
 
@@ -38,10 +46,11 @@ project "OvGame"
 	links {
 		-- Dependencies
 		"assimp",
-		"baregl",
 		"PhysX",
 		"freetype",
-		"glfw",
+		"SDL3",
+		"VulkanLoader",
+		"glslang",
 		"ImGui",
 		"lua",
 		"soloud",
@@ -81,7 +90,6 @@ project "OvGame"
 		links {
 			-- Precompiled Libraries
 			"dbghelp.lib",
-			"opengl32.lib",
 		}
 
 		postbuildcommands {
@@ -94,14 +102,14 @@ project "OvGame"
 		links {
 			"dl",
 			"pthread",
-			"GL",
-			"X11",
 		}
 
 		-- Force inclusion of all symbols from these libraries
 		linkoptions {
 			"-Wl,--whole-archive",
-			outputdir .. "%{cfg.buildcfg}/baregl/libbaregl.a",
+			outputdir .. "%{cfg.buildcfg}/SDL3/libSDL3.a",
+			outputdir .. "%{cfg.buildcfg}/VulkanLoader/libVulkanLoader.a",
+			outputdir .. "%{cfg.buildcfg}/glslang/libglslang.a",
 			outputdir .. "%{cfg.buildcfg}/ImGui/libImGui.a",
 			outputdir .. "%{cfg.buildcfg}/PhysX/libPhysX.a",
 			outputdir .. "%{cfg.buildcfg}/lua/liblua.a",

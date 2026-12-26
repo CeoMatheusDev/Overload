@@ -29,12 +29,12 @@ namespace OvUI::Core
 	{
 	public:
 		/**
-		* Create the UI manager. Will setup ImGui internally
+		* Create the UI manager. Will setup ImGui internally (SDL3 + Vulkan backends).
+		* Requires a valid OvRendering::Context::Driver instance.
 		* @param p_window
 		* @param p_style
-		* @param p_glslVersion (Ex: #version 450)
 		*/
-		UIManager(OvWindowing::Window& p_window, Styling::EStyle p_style = Styling::EStyle::IM_DARK_STYLE, std::string_view p_glslVersion = "#version 450");
+		UIManager(OvWindowing::Window& p_window, Styling::EStyle p_style = Styling::EStyle::IM_DARK_STYLE);
 
 		/**
 		* Destroy the UI manager. Will handle ImGui destruction internally

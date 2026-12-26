@@ -17,6 +17,13 @@ project "OvUI"
 	includedirs {
 		-- Dependencies
 		dependdir .. "ImGui/include",
+		dependdir .. "Vulkan-Headers/include",
+		dependdir .. "SDL3/include",
+		filter { "system:windows" }
+		dependdir .. "SDL3Project/windows",
+		filter { "system:linux" }
+		dependdir .. "SDL3Project/linux",
+		filter {},
 
 		-- Overload SDK
 		"%{wks.location}/Sources/OvMaths/include",

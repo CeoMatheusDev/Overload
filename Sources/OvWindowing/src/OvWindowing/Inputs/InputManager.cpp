@@ -4,9 +4,10 @@
 * @licence: MIT
 */
 
-#include <GLFW/glfw3.h>
+#include <SDL3/SDL.h>
 
 #include "OvWindowing/Inputs/InputManager.h"
+#include "OvWindowing/Inputs/KeyMapping.h"
 
 OvWindowing::Inputs::InputManager::InputManager(Window& p_window) :
 	m_window(p_window),
@@ -30,24 +31,22 @@ OvWindowing::Inputs::InputManager::~InputManager()
 
 OvWindowing::Inputs::EKeyState OvWindowing::Inputs::InputManager::GetKeyState(EKey p_key) const
 {
-	switch (glfwGetKey(m_window.GetGlfwWindow(), static_cast<int>(p_key)))
-	{
-		case GLFW_PRESS:	return EKeyState::KEY_DOWN;
-		case GLFW_RELEASE:	return EKeyState::KEY_UP;
-	}
+	const bool* keyboardState = SDL_GetKeyboardState(nullptr);
+	if (!keyboardState)
+		return EKeyState::KEY_UP;
 
-	return EKeyState::KEY_UP;
+	const SDL_Scancode scancode = Detail::ToSDLScancode(p_key);
+	return (scancode != SDL_SCANCODE_UNKNOWN && keyboardState[scancode]) ?
+		EKeyState::KEY_DOWN : EKeyState::KEY_UP;
 }
 
 OvWindowing::Inputs::EMouseButtonState OvWindowing::Inputs::InputManager::GetMouseButtonState(EMouseButton p_button) const
 {
-	switch (glfwGetMouseButton(m_window.GetGlfwWindow(), static_cast<int>(p_button)))
-	{
-		case GLFW_PRESS:	return EMouseButtonState::MOUSE_DOWN;
-		case GLFW_RELEASE:	return EMouseButtonState::MOUSE_UP;
-	}
+	const Uint32 mouseState = SDL_GetMouseState(nullptr, nullptr);
+	const uint8_t sdlButton = Detail::ToSdlButton(p_button);
 
-	return EMouseButtonState::MOUSE_UP;
+	return (mouseState & SDL_BUTTON_MASK(sdlButton)) ?
+		EMouseButtonState::MOUSE_DOWN : EMouseButtonState::MOUSE_UP;
 }
 
 bool OvWindowing::Inputs::InputManager::IsKeyPressed(EKey p_key) const
@@ -72,9 +71,9 @@ bool OvWindowing::Inputs::InputManager::IsMouseButtonReleased(EMouseButton p_but
 
 std::pair<double, double> OvWindowing::Inputs::InputManager::GetMousePosition() const
 {
-	std::pair<double, double> result;
-	glfwGetCursorPos(m_window.GetGlfwWindow(), &result.first, &result.second);
-	return result;
+	float x = 0.0f, y = 0.0f;
+	SDL_GetMouseState(&x, &y);
+	return { static_cast<double>(x), static_cast<double>(y) };
 }
 
 std::pair<double, double> OvWindowing::Inputs::InputManager::GetMouseScroll() const

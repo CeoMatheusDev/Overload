@@ -137,7 +137,9 @@ namespace OvWindowing::Settings
 		Cursor::ECursorShape cursorShape = Cursor::ECursorShape::ARROW;
 
 		/**
-		* Defines the number of samples to use (For anti-aliasing)
+		* @deprecated MSAA sample count of the (removed) OpenGL context.
+		* Kept for compatibility with existing project settings files: it is
+		* currently ignored (see DeviceSettings::samples).
 		*/
 		uint32_t samples = 4;
 	};

@@ -10,8 +10,8 @@
 #include <string>
 #include <memory>
 
-#include <baregl/types/ETextureFilteringMode.h>
-#include <baregl/Texture.h>
+#include <OvRendering/Graphics/Texture.h>
+#include <OvRendering/Types/ETextureFilteringMode.h>
 
 namespace OvRendering::Resources
 {
@@ -26,19 +26,19 @@ namespace OvRendering::Resources
 
 	public:
 		/**
-		* Returns the associated baregl::Texture instance
+		* Returns the associated Graphics::Texture instance
 		*/
-		baregl::Texture& GetTexture();
+		Graphics::Texture& GetTexture();
 
 	private:
-		Texture(const std::string p_path, std::unique_ptr<baregl::Texture>&& p_texture);
+		Texture(const std::string p_path, std::unique_ptr<Graphics::Texture>&& p_texture);
 		~Texture() = default;
-		void SetTexture(std::unique_ptr<baregl::Texture>&& p_texture);
+		void SetTexture(std::unique_ptr<Graphics::Texture>&& p_texture);
 
 	public:
 		const std::string path;
 
 	private:
-		std::unique_ptr<baregl::Texture> m_texture;
+		std::unique_ptr<Graphics::Texture> m_texture;
 	};
 }

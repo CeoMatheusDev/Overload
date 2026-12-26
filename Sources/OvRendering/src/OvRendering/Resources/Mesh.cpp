@@ -86,12 +86,16 @@ OvRendering::Resources::Mesh::Mesh(
 
 void OvRendering::Resources::Mesh::Bind() const
 {
-	m_vertexArray.Bind();
+	// Vulkan has no VAO binding state: the driver binds buffers per draw.
 }
 
 void OvRendering::Resources::Mesh::Unbind() const
 {
-	m_vertexArray.Unbind();
+}
+
+const OvRendering::Graphics::VertexArray* OvRendering::Resources::Mesh::GetVertexArray() const
+{
+	return &m_vertexArray;
 }
 
 uint32_t OvRendering::Resources::Mesh::GetVertexCount() const
@@ -147,11 +151,11 @@ void OvRendering::Resources::Mesh::Upload(std::span<const Geometry::Vertex> p_ve
 		{
 			m_indexBuffer.Upload(p_indices.data());
 			m_vertexArray.SetLayout({
-				baregl::data::FloatVertexAttribute{ baregl::types::EDataType::FLOAT, 3 }, // position
-				baregl::data::FloatVertexAttribute{ baregl::types::EDataType::FLOAT, 2 }, // texCoords
-				baregl::data::FloatVertexAttribute{ baregl::types::EDataType::FLOAT, 3 }, // normal
-				baregl::data::FloatVertexAttribute{ baregl::types::EDataType::FLOAT, 3 }, // tangent
-				baregl::data::FloatVertexAttribute{ baregl::types::EDataType::FLOAT, 3 }, // bitangent
+				Graphics::FloatVertexAttribute{ 3 }, // position
+				Graphics::FloatVertexAttribute{ 2 }, // texCoords
+				Graphics::FloatVertexAttribute{ 3 }, // normal
+				Graphics::FloatVertexAttribute{ 3 }, // tangent
+				Graphics::FloatVertexAttribute{ 3 }, // bitangent
 			}, m_vertexBuffer, m_indexBuffer);
 		}
 		else
@@ -183,13 +187,13 @@ void OvRendering::Resources::Mesh::Upload(std::span<const Geometry::SkinnedVerte
 		{
 			m_indexBuffer.Upload(p_indices.data());
 			m_vertexArray.SetLayout({
-				baregl::data::FloatVertexAttribute{ baregl::types::EDataType::FLOAT, 3 }, // position
-				baregl::data::FloatVertexAttribute{ baregl::types::EDataType::FLOAT, 2 }, // texCoords
-				baregl::data::FloatVertexAttribute{ baregl::types::EDataType::FLOAT, 3 }, // normal
-				baregl::data::FloatVertexAttribute{ baregl::types::EDataType::FLOAT, 3 }, // tangent
-				baregl::data::FloatVertexAttribute{ baregl::types::EDataType::FLOAT, 3 }, // bitangent
-				baregl::data::IntegerVertexAttribute{ baregl::types::EDataType::UNSIGNED_INT, 4 }, // boneIDs
-				baregl::data::FloatVertexAttribute{ baregl::types::EDataType::FLOAT, 4 }  // boneWeights
+				Graphics::FloatVertexAttribute{ 3 }, // position
+				Graphics::FloatVertexAttribute{ 2 }, // texCoords
+				Graphics::FloatVertexAttribute{ 3 }, // normal
+				Graphics::FloatVertexAttribute{ 3 }, // tangent
+				Graphics::FloatVertexAttribute{ 3 }, // bitangent
+				Graphics::IntegerVertexAttribute{ 4 }, // boneIDs
+				Graphics::FloatVertexAttribute{ 4 }  // boneWeights
 			}, m_vertexBuffer, m_indexBuffer);
 		}
 		else

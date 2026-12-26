@@ -16,8 +16,8 @@ OvCore::Rendering::PostProcess::TonemappingEffect::TonemappingEffect(OvRendering
 
 void OvCore::Rendering::PostProcess::TonemappingEffect::Draw(
 	OvRendering::Data::PipelineState p_pso,
-	baregl::Framebuffer& p_src,
-	baregl::Framebuffer& p_dst,
+	OvRendering::Graphics::Framebuffer& p_src,
+	OvRendering::Graphics::Framebuffer& p_dst,
 	const EffectSettings& p_settings
 )
 {

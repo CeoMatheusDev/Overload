@@ -27,7 +27,7 @@ OvEditor::Panels::AView::AView
 		true, true, false
 	);
 
-	const auto tex = m_framebuffer.GetAttachment<baregl::Texture>(baregl::types::EFramebufferAttachment::COLOR);
+	const auto tex = m_framebuffer.GetAttachment<OvRendering::Graphics::Texture>(OvRendering::Types::EFramebufferAttachment::COLOR);
 	m_image = &CreateWidget<OvUI::Widgets::Visual::Image>(tex.value().get().GetID(), OvMaths::FVector2{0.f, 0.f});
 	scrollable = false;
 }

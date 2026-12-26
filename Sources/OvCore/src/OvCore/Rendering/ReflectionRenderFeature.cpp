@@ -9,6 +9,7 @@
 #include <OvCore/ECS/Components/CMaterialRenderer.h>
 #include <OvCore/Rendering/EngineDrawableDescriptor.h>
 #include <OvCore/Rendering/ReflectionRenderFeature.h>
+#include <OvRendering/Context/Driver.h>
 #include <OvDebug/Logger.h>
 #include <OvRendering/Features/LightingRenderFeature.h>
 
@@ -159,14 +160,22 @@ void OvCore::Rendering::ReflectionRenderFeature::SendProbeData(
 {
 	p_material.SetProperty(
 		"_EnvironmentMap",
-		p_reflectionProbe.has_value() ? p_reflectionProbe->GetCubemap().get() : static_cast<baregl::Texture*>(nullptr),
+		p_reflectionProbe.has_value() ? p_reflectionProbe->GetCubemap().get() : static_cast<OvRendering::Graphics::Texture*>(nullptr),
 		true
 	);
 }
 
 void OvCore::Rendering::ReflectionRenderFeature::BindProbe(const OvCore::ECS::Components::CReflectionProbe& p_reflectionProbe)
 {
-	p_reflectionProbe._GetUniformBuffer().Bind(baregl::types::EBufferType::UNIFORM, 1);
+	if (auto* driver = OvRendering::Context::Driver::GetInstance())
+	{
+		driver->UploadGlobalBuffer(
+			OvRendering::Context::Driver::kGlobalBindingReflectionUBO,
+			VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+			p_reflectionProbe._GetUBOData(),
+			OvCore::ECS::Components::CReflectionProbe::kUBODataSize
+		);
+	}
 }
 
 void OvCore::Rendering::ReflectionRenderFeature::OnBeginFrame(const OvRendering::Data::FrameDescriptor& p_frameDescriptor)

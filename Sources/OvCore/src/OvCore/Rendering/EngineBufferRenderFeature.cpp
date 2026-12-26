@@ -4,51 +4,32 @@
 * @licence: MIT
 */
 
+#include <cstring>
+
 #include <tracy/Tracy.hpp>
 
 #include <OvCore/Rendering/EngineBufferRenderFeature.h>
 #include <OvCore/Rendering/EngineDrawableDescriptor.h>
+#include <OvRendering/Context/Driver.h>
 #include <OvRendering/Core/CompositeRenderer.h>
 
-namespace
-{
-	constexpr size_t kUBOSize =
-		sizeof(OvMaths::FMatrix4) +	// Model matrix
-		sizeof(OvMaths::FMatrix4) +	// View matrix
-		sizeof(OvMaths::FMatrix4) +	// Projection matrix
-		sizeof(OvMaths::FVector3) +	// Camera position
-		sizeof(float) +				// Elapsed time
-		sizeof(OvMaths::FMatrix4);	// User matrix
-}
 
 OvCore::Rendering::EngineBufferRenderFeature::EngineBufferRenderFeature(
 	OvRendering::Core::CompositeRenderer& p_renderer,
 	OvRendering::Features::EFeatureExecutionPolicy p_executionPolicy
-) : 
-	ARenderFeature(p_renderer, p_executionPolicy)
+) :
+	ARenderFeature(p_renderer, p_executionPolicy),
+	m_startTime(std::chrono::high_resolution_clock::now())
 {
-	m_engineBuffer = std::make_unique<baregl::Buffer>();
-	m_engineBuffer->Allocate(kUBOSize, baregl::types::EAccessSpecifier::STREAM_DRAW);
-	m_startTime = std::chrono::high_resolution_clock::now();
 }
 
 void OvCore::Rendering::EngineBufferRenderFeature::SetCamera(const OvRendering::Entities::Camera& p_camera)
 {
-	struct
-	{
-		OvMaths::FMatrix4 viewMatrix;
-		OvMaths::FMatrix4 projectionMatrix;
-		OvMaths::FVector3 cameraPosition;
-	} uboDataPage{
-		.viewMatrix = OvMaths::FMatrix4::Transpose(p_camera.GetViewMatrix()),
-		.projectionMatrix = OvMaths::FMatrix4::Transpose(p_camera.GetProjectionMatrix()),
-		.cameraPosition = p_camera.GetPosition()
-	};
+	m_uboData.viewMatrix = OvMaths::FMatrix4::Transpose(p_camera.GetViewMatrix());
+	m_uboData.projectionMatrix = OvMaths::FMatrix4::Transpose(p_camera.GetProjectionMatrix());
+	m_uboData.viewPosition = p_camera.GetPosition();
 
-	m_engineBuffer->Upload(&uboDataPage, baregl::data::BufferMemoryRange{
-		.offset = sizeof(OvMaths::FMatrix4), // Skip uploading the first matrix (Model matrix)
-		.size = sizeof(uboDataPage)
-	});
+	UploadUBO();
 }
 
 void OvCore::Rendering::EngineBufferRenderFeature::OnBeginFrame(const OvRendering::Data::FrameDescriptor& p_frameDescriptor)
@@ -58,52 +39,44 @@ void OvCore::Rendering::EngineBufferRenderFeature::OnBeginFrame(const OvRenderin
 	auto currentTime = std::chrono::high_resolution_clock::now();
 	auto elapsedTime = std::chrono::duration_cast<std::chrono::duration<float>>(currentTime - m_startTime);
 
-	struct
-	{
-		OvMaths::FMatrix4 viewMatrix;
-		OvMaths::FMatrix4 projectionMatrix;
-		OvMaths::FVector3 cameraPosition;
-		float elapsedTime;
-	} uboDataPage{
-		.viewMatrix = OvMaths::FMatrix4::Transpose(p_frameDescriptor.camera->GetViewMatrix()),
-		.projectionMatrix = OvMaths::FMatrix4::Transpose(p_frameDescriptor.camera->GetProjectionMatrix()),
-		.cameraPosition = p_frameDescriptor.camera->GetPosition(),
-		.elapsedTime = elapsedTime.count()
-	};
+	m_uboData.viewMatrix = OvMaths::FMatrix4::Transpose(p_frameDescriptor.camera->GetViewMatrix());
+	m_uboData.projectionMatrix = OvMaths::FMatrix4::Transpose(p_frameDescriptor.camera->GetProjectionMatrix());
+	m_uboData.viewPosition = p_frameDescriptor.camera->GetPosition();
+	m_uboData.elapsedTime = elapsedTime.count();
 
-	m_engineBuffer->Upload(&uboDataPage, baregl::data::BufferMemoryRange{
-		.offset = sizeof(OvMaths::FMatrix4), // Skip uploading the first matrix (Model matrix)
-		.size = sizeof(uboDataPage)
-	});
-
-	m_engineBuffer->Bind(baregl::types::EBufferType::UNIFORM, 0);
+	UploadUBO();
 }
 
 void OvCore::Rendering::EngineBufferRenderFeature::OnEndFrame()
 {
-	m_engineBuffer->Unbind();
+	// Global descriptor sets stay bound for the whole frame in Vulkan.
 }
 
 void OvCore::Rendering::EngineBufferRenderFeature::OnBeforeDraw(OvRendering::Data::PipelineState& p_pso, const OvRendering::Entities::Drawable& p_drawable)
 {
 	ZoneScoped;
+	(void)p_pso;
 
 	OvTools::Utils::OptRef<const EngineDrawableDescriptor> descriptor;
 
 	if (p_drawable.TryGetDescriptor<EngineDrawableDescriptor>(descriptor))
 	{
-		const auto modelMatrix = OvMaths::FMatrix4::Transpose(descriptor->modelMatrix);
-		
-		// Upload model matrix (First matrix in the UBO)
-		m_engineBuffer->Upload(&modelMatrix, baregl::data::BufferMemoryRange{
-			.offset = 0,
-			.size = sizeof(modelMatrix)
-		});
+		m_uboData.modelMatrix = OvMaths::FMatrix4::Transpose(descriptor->modelMatrix);
+		m_uboData.userMatrix = descriptor->userMatrix;
 
-		// Upload user matrix (Last matrix in the UBO)
-		m_engineBuffer->Upload(&descriptor->userMatrix, baregl::data::BufferMemoryRange{
-			.offset = kUBOSize - sizeof(modelMatrix),
-			.size = sizeof(modelMatrix)
-		});
+		UploadUBO();
+	}
+}
+
+void OvCore::Rendering::EngineBufferRenderFeature::UploadUBO()
+{
+	if (auto* driver = OvRendering::Context::Driver::GetInstance())
+	{
+		driver->UploadGlobalBuffer(
+			OvRendering::Context::Driver::kGlobalBindingEngineUBO,
+			VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+			&m_uboData,
+			sizeof(m_uboData)
+		);
 	}
 }

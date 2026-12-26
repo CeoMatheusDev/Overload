@@ -82,8 +82,8 @@ OvEditor::Rendering::PickingRenderPass::PickingResult OvEditor::Rendering::Picki
 
 	m_actorPickingFramebuffer.ReadPixels(
 		p_x, p_y, 1, 1,
-		baregl::types::EPixelDataFormat::RGB,
-		baregl::types::EPixelDataType::UNSIGNED_BYTE,
+		OvRendering::Types::EPixelDataFormat::RGB,
+		OvRendering::Types::EPixelDataType::UNSIGNED_BYTE,
 		pixel
 	);
 

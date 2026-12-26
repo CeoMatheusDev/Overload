@@ -6,8 +6,8 @@
 
 #pragma once
 
-#include <baregl/Buffer.h>
-#include <baregl/Framebuffer.h>
+#include <OvRendering/Graphics/Buffer.h>
+#include <OvRendering/Graphics/Framebuffer.h>
 
 #include <OvCore/Rendering/SceneRenderer.h>
 #include <OvRendering/Core/CompositeRenderer.h>
@@ -96,7 +96,7 @@ namespace OvEditor::Panels
 
 		OvMaths::FVector3 m_gridColor = OvMaths::FVector3 { 0.176f, 0.176f, 0.176f };
 
-		baregl::Framebuffer m_framebuffer;
+		OvRendering::Graphics::Framebuffer m_framebuffer;
 		std::unique_ptr<OvCore::Rendering::SceneRenderer> m_renderer;
 	};
 }

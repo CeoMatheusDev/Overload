@@ -8,6 +8,8 @@
 
 #include <optional>
 
+#include <OvWindowing/Window.h>
+
 #include "OvRendering/Data/PipelineState.h"
 
 namespace OvRendering::Settings
@@ -19,5 +21,11 @@ namespace OvRendering::Settings
 	{
 		bool debugMode = false;
 		std::optional<OvRendering::Data::PipelineState> defaultPipelineState = std::nullopt;
+
+		/**
+		* Window used to create the Vulkan surface and swapchain.
+		* @note Must outlive the driver.
+		*/
+		OvWindowing::Window* window = nullptr;
 	};
 }

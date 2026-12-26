@@ -30,6 +30,7 @@
 #include <OvCore/ECS/Components/CReflectionProbe.h>  
 #include <OvCore/ECS/Components/CSkinnedMeshRenderer.h>  
 #include <OvCore/ECS/Components/CSpotLight.h>  
+#include <OvCore/Scripting/Lua/LuaScript.h>
 #include <OvCore/Scripting/Lua/LuaScriptEngine.h>
 
 void BindLuaActor(sol::state& p_luaState)

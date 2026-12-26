@@ -15,7 +15,13 @@ project "ImGui"
 	includedirs {
 		-- Dependencies
 		dependdir .. "freetype/include",
-		dependdir .. "glfw/include",
+		dependdir .. "SDL3/include",
+		filter { "system:windows" }
+		dependdir .. "SDL3Project/windows",
+		filter { "system:linux" }
+		dependdir .. "SDL3Project/linux",
+		filter {},
+		dependdir .. "Vulkan-Headers/include",
 
 		-- Current Project
 		"include"

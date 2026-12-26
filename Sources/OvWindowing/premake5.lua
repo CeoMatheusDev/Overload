@@ -16,7 +16,13 @@ project "OvWindowing"
 
 	includedirs {
 		-- Dependencies
-		dependdir .. "glfw/include",
+		dependdir .. "SDL3/include",
+
+		filter { "system:windows" }
+		dependdir .. "SDL3Project/windows",
+		filter { "system:linux" }
+		dependdir .. "SDL3Project/linux",
+		filter {},
 
 		-- Overload SDK
 		"%{wks.location}/Sources/OvRendering/include",

@@ -21,7 +21,7 @@ namespace
 	}
 }
 
-baregl::ShaderProgram& OvRendering::Resources::Shader::GetVariant(std::optional<const std::string_view> p_pass, const Data::FeatureSet& p_featureSet)
+OvRendering::Graphics::ShaderProgram& OvRendering::Resources::Shader::GetVariant(std::optional<const std::string_view> p_pass, const Data::FeatureSet& p_featureSet)
 {
 	ZoneScoped;
 

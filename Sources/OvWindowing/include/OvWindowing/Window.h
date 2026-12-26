@@ -8,6 +8,7 @@
 
 #include <string>
 #include <optional>
+#include <unordered_map>
 
 #include <OvTools/Eventing/Event.h>
 
@@ -16,11 +17,16 @@
 #include <OvWindowing/Cursor/ECursorMode.h>
 #include <OvWindowing/Settings/WindowSettings.h>
 
+struct SDL_Window;
+union SDL_Event;
+
 namespace OvWindowing
 {
 	/**
 	* A simple OS-based window.
-	* It needs a Device (GLFW) to work
+	* It needs a Device (SDL3) to work. Windows are created with the
+	* SDL_WINDOW_VULKAN flag and have no OpenGL context: presentation is
+	* performed by the Vulkan rendering driver (see OvRendering).
 	*/
 	class Window
 	{
@@ -49,10 +55,10 @@ namespace OvWindowing
 		* @param p_device
 		* @param p_windowSettings
 		*/
-		Window(const Context::Device& p_device, const Settings::WindowSettings& p_windowSettings);
+		Window(Context::Device& p_device, const Settings::WindowSettings& p_windowSettings);
 
 		/**
-		* Destructor of the window, responsible of the GLFW window memory free
+		* Destructor of the window, responsible of the SDL window memory free
 		*/
 		~Window();
 
@@ -72,10 +78,10 @@ namespace OvWindowing
 		void SetIconFromMemory(uint8_t* p_data, uint32_t p_width, uint32_t p_height);
 
 		/**
-		* Find an instance of window with a given GLFWwindow
-		* @param p_glfwWindow
+		* Find an instance of window with a given SDL_Window
+		* @param p_sdlWindow
 		*/
-		static Window* FindInstance(GLFWwindow* p_glfwWindow);
+		static Window* FindInstance(SDL_Window* p_sdlWindow);
 
 		/**
 		* Resize the window
@@ -95,7 +101,6 @@ namespace OvWindowing
 		/**
 		* Defines a maximum size for the window
 		* @param p_maximumWidth
-		* @param p_maximumHeight
 		* @note -1 (WindowSettings::DontCare) value means no limitation
 		*/
 		void SetMaximumSize(int16_t p_maximumWidth, int16_t p_maximumHeight);
@@ -171,7 +176,7 @@ namespace OvWindowing
 		bool IsHidden() const;
 
 		/**
-		* Return true if the window is visible
+		* Return true if the windows is visible
 		*/
 		bool IsVisible() const;
 
@@ -201,13 +206,18 @@ namespace OvWindowing
 		bool IsDecorated() const;
 
 		/**
-		* Define the window as the current context
+		* @deprecated kept for API compatibility with the pre-Vulkan (GLFW)
+		* codebase. Vulkan has no "current context" to make: the rendering
+		* driver is bound to this window at construction time. This method
+		* is now a no-op.
 		*/
 		void MakeCurrentContext() const;
 
 		/**
-		* Handle the buffer swapping with the current window.
-		* @note Also responsible for updating the cursor, so it's done last and has the final word
+		* Applies the deferred cursor shape.
+		* @note With Vulkan, frames are presented by the rendering driver
+		* (OvRendering::Context::Driver::OnFrameCompleted). This method now
+		* only updates the cursor, so that OvWindowing has the final word.
 		*/
 		void SwapBuffers();
 
@@ -292,25 +302,22 @@ namespace OvWindowing
 		std::pair<float, float> GetContentScale() const;
 
 		/**
-		* Return GLFW window
+		* Return SDL window
 		*/
-		GLFWwindow* GetGlfwWindow() const;
+		SDL_Window* GetSdlWindow() const;
+
+		/**
+		* Return the device this window was created with
+		*/
+		Context::Device& GetDevice() const;
 
 	private:
-		void CreateGlfwWindow(const Settings::WindowSettings& p_windowSettings);
+		friend class Context::Device;
 
-		/* Callbacks binding */
-		void BindKeyCallback() const;
-		void BindMouseCallback() const;
-		void BindScrollCallback() const;
-		void BindResizeCallback() const;
-		void BindFramebufferResizeCallback() const;
-		void BindContentScaleCallback() const;
-		void BindCursorMoveCallback() const;
-		void BindMoveCallback() const;
-		void BindIconifyCallback() const;
-		void BindFocusCallback() const;
-		void BindCloseCallback() const;
+		void CreateSdlWindow(const Settings::WindowSettings& p_windowSettings);
+
+		/* SDL event dispatch (called by Device::PollEvents) */
+		void HandleSdlEvent(const SDL_Event& p_event);
 
 		/* Event listeners */
 		void OnResize(uint16_t p_width, uint16_t p_height);
@@ -318,13 +325,14 @@ namespace OvWindowing
 
 		/* Internal helpers */
 		void UpdateSizeLimit() const;
+		void ApplyFullscreenDisplayMode() const;
 
 	private:
-		/* This map is used by callbacks to find a "Window" instance out of a "GLFWwindow" instnace*/
-		static std::unordered_map<GLFWwindow*, Window*> __WINDOWS_MAP;
+		/* This map is used to find a "Window" instance out of a "SDL_Window" instance */
+		static std::unordered_map<SDL_Window*, Window*> __WINDOWS_MAP;
 
-		const Context::Device& m_device;
-		GLFWwindow* m_glfwWindow;
+		Context::Device& m_device;
+		SDL_Window* m_sdlWindow;
 
 		/* Window settings */
 		std::string m_title;
@@ -336,5 +344,6 @@ namespace OvWindowing
 		int32_t m_refreshRate;
 		Cursor::ECursorMode m_cursorMode;
 		std::optional<Cursor::ECursorShape> m_cursorShape;
+		mutable bool m_shouldClose = false;
 	};
 }

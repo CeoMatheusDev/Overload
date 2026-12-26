@@ -10,24 +10,26 @@
 
 #include <OvDebug/Assertion.h>
 #include <OvRendering/Entities/Light.h>
-#include <baregl/Renderbuffer.h>
+#include <OvRendering/Graphics/Renderbuffer.h>
 
 namespace
 {
+	using namespace OvRendering;
+
 	void SetupFramebufferForShadowMapping(
-		baregl::Framebuffer& p_framebuffer,
+		Graphics::Framebuffer& p_framebuffer,
 		uint32_t p_resolution
 	)
 	{
-		using namespace baregl::types;
-		using namespace baregl::data;
+		using namespace Types;
+		using namespace OvRendering::Data;
 		using namespace OvRendering::Settings;
 
-		const auto renderTexture = std::make_shared<baregl::Texture>(
+		const auto renderTexture = std::make_shared<Graphics::Texture>(
 			ETextureType::TEXTURE_2D,
 			std::format(
 				"{}/Depth",
-				p_framebuffer.GetDebugName()
+				p_framebuffer.GetName()
 			)
 		);
 
@@ -47,11 +49,9 @@ namespace
 		};
 
 		renderTexture->Allocate(renderTextureDesc);
-		renderTexture->SetBorderColor(baregl::math::Vec4{0.0f, 0.0f, 0.0f});
-		p_framebuffer.Attach<baregl::Texture>(renderTexture, EFramebufferAttachment::DEPTH);
+		renderTexture->SetBorderColor(OvMaths::FVector4{0.0f, 0.0f, 0.0f, 0.0f});
+		p_framebuffer.Attach(renderTexture, EFramebufferAttachment::DEPTH);
 		p_framebuffer.Validate();
-		p_framebuffer.SetTargetDrawBuffer(std::nullopt);
-		p_framebuffer.SetTargetReadBuffer(std::nullopt);
 	}
 
 	uint32_t Pack(uint8_t c0, uint8_t c1, uint8_t c2, uint8_t c3)
@@ -140,7 +140,7 @@ void OvRendering::Entities::Light::PrepareForShadowRendering(const OvRendering::
 
 	if (!shadowBuffer)
 	{
-		shadowBuffer = std::make_unique<baregl::Framebuffer>("DirectionalShadow");
+		shadowBuffer = std::make_unique<Graphics::Framebuffer>("DirectionalShadow");
 		SetupFramebufferForShadowMapping(*shadowBuffer, static_cast<uint32_t>(shadowMapResolution));
 	}
 	else

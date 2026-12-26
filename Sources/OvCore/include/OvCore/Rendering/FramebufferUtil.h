@@ -8,7 +8,7 @@
 
 #include <cstdint>
 
-#include <baregl/Framebuffer.h>
+#include <OvRendering/Graphics/Framebuffer.h>
 
 namespace OvCore::Rendering::FramebufferUtil
 {
@@ -22,8 +22,8 @@ namespace OvCore::Rendering::FramebufferUtil
 	* @param p_useStencil
 	*/
 	void SetupFramebuffer(
-		baregl::Framebuffer& p_framebuffer,
-		const baregl::data::TextureDesc& p_textureDesc,
+		OvRendering::Graphics::Framebuffer& p_framebuffer,
+		const OvRendering::Data::TextureDesc& p_textureDesc,
 		bool p_useDepth = true,
 		bool p_useStencil = false
 	);
@@ -39,7 +39,7 @@ namespace OvCore::Rendering::FramebufferUtil
 	* @param p_useMipMaps
 	*/
 	void SetupFramebuffer(
-		baregl::Framebuffer& p_framebuffer,
+		OvRendering::Graphics::Framebuffer& p_framebuffer,
 		uint32_t p_width = 0,
 		uint32_t p_height = 0,
 		bool p_useDepth = true,

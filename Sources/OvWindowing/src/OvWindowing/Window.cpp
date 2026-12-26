@@ -6,58 +6,49 @@
 
 #include "OvWindowing/Window.h"
 
+#include <algorithm>
+#include <stdexcept>
+
+#include <SDL3/SDL.h>
+
 #include <OvRendering/Data/Image.h>
 
 #if defined(_WIN32)
 #include <windows.h>
 #endif
 
-#include <GLFW/glfw3.h>
+#include "OvWindowing/Inputs/KeyMapping.h"
 
-#include <stdexcept>
+std::unordered_map<SDL_Window*, OvWindowing::Window*> OvWindowing::Window::__WINDOWS_MAP;
 
-std::unordered_map<GLFWwindow*, OvWindowing::Window*> OvWindowing::Window::__WINDOWS_MAP;
-
-OvWindowing::Window::Window(const Context::Device& p_device, const Settings::WindowSettings& p_windowSettings) :
+OvWindowing::Window::Window(Context::Device& p_device, const Settings::WindowSettings& p_windowSettings) :
 	m_device(p_device),
 	m_title(p_windowSettings.title),
 	m_size{ p_windowSettings.width, p_windowSettings.height },
 	m_position{ p_windowSettings.x, p_windowSettings.y },
-	m_minimumSize { p_windowSettings.minimumWidth, p_windowSettings.minimumHeight },
-	m_maximumSize { p_windowSettings.maximumWidth, p_windowSettings.maximumHeight },
+	m_minimumSize{ p_windowSettings.minimumWidth, p_windowSettings.minimumHeight },
+	m_maximumSize{ p_windowSettings.maximumWidth, p_windowSettings.maximumHeight },
 	m_fullscreen(p_windowSettings.fullscreen),
 	m_refreshRate(p_windowSettings.refreshRate),
 	m_cursorMode(p_windowSettings.cursorMode),
 	m_cursorShape(p_windowSettings.cursorShape)
 {
-	/* Window creation */
-	CreateGlfwWindow(p_windowSettings);
+	CreateSdlWindow(p_windowSettings);
 
-	/* Window settings */
 	SetCursorMode(p_windowSettings.cursorMode);
 	SetCursorShape(p_windowSettings.cursorShape);
 
-	/* Callback binding */
-	BindKeyCallback();
-	BindMouseCallback();
-	BindScrollCallback();
-	BindIconifyCallback();
-	BindCloseCallback();
-	BindResizeCallback();
-	BindCursorMoveCallback();
-	BindFramebufferResizeCallback();
-	BindContentScaleCallback();
-	BindMoveCallback();
-	BindFocusCallback();
-
-	/* Event listening */
 	ResizeEvent.AddListener(std::bind(&Window::OnResize, this, std::placeholders::_1, std::placeholders::_2));
 	MoveEvent.AddListener(std::bind(&Window::OnMove, this, std::placeholders::_1, std::placeholders::_2));
+
+	m_device.RegisterWindow(*this);
 }
 
 OvWindowing::Window::~Window()
 {
-	glfwDestroyWindow(m_glfwWindow);
+	m_device.UnregisterWindow(*this);
+	__WINDOWS_MAP.erase(m_sdlWindow);
+	SDL_DestroyWindow(m_sdlWindow);
 }
 
 bool OvWindowing::Window::SetIcon(const std::string& p_filePath)
@@ -77,27 +68,33 @@ bool OvWindowing::Window::SetIcon(const std::string& p_filePath)
 
 void OvWindowing::Window::SetIconFromMemory(uint8_t* p_data, uint32_t p_width, uint32_t p_height)
 {
-	if (!p_data || p_width == 0u || p_height == 0u)
+	if (!p_data || p_width == 0u || p_height == 0u || !m_sdlWindow)
 	{
 		return;
 	}
 
-	GLFWimage image{
-		.width = static_cast<int>(p_width),
-		.height = static_cast<int>(p_height),
-		.pixels = p_data
-	};
-	glfwSetWindowIcon(m_glfwWindow, 1, &image);
+	SDL_Surface* icon = SDL_CreateSurface(static_cast<int>(p_width), static_cast<int>(p_height), SDL_PIXELFORMAT_RGBA8888);
+	if (!icon)
+		return;
+
+	SDL_LockSurface(icon);
+	std::copy_n(p_data, static_cast<size_t>(p_width) * p_height * 4u, static_cast<uint8_t*>(icon->pixels));
+	SDL_UnlockSurface(icon);
+
+	SDL_SetWindowIcon(m_sdlWindow, icon);
+	SDL_DestroySurface(icon);
 }
 
-OvWindowing::Window* OvWindowing::Window::FindInstance(GLFWwindow* p_glfwWindow)
+OvWindowing::Window* OvWindowing::Window::FindInstance(SDL_Window* p_sdlWindow)
 {
-	return __WINDOWS_MAP.find(p_glfwWindow) != __WINDOWS_MAP.end() ? __WINDOWS_MAP[p_glfwWindow] : nullptr;
+	const auto it = __WINDOWS_MAP.find(p_sdlWindow);
+	return it != __WINDOWS_MAP.end() ? it->second : nullptr;
 }
 
 void OvWindowing::Window::SetSize(uint16_t p_width, uint16_t p_height)
 {
-	glfwSetWindowSize(m_glfwWindow, static_cast<int>(p_width), static_cast<int>(p_height));
+	if (m_sdlWindow)
+		SDL_SetWindowSize(m_sdlWindow, static_cast<int>(p_width), static_cast<int>(p_height));
 }
 
 void OvWindowing::Window::SetMinimumSize(int16_t p_minimumWidth, int16_t p_minimumHeight)
@@ -118,68 +115,73 @@ void OvWindowing::Window::SetMaximumSize(int16_t p_maximumWidth, int16_t p_maxim
 
 void OvWindowing::Window::SetPosition(int16_t p_x, int16_t p_y)
 {
-	glfwSetWindowPos(m_glfwWindow, static_cast<int>(p_x), static_cast<int>(p_y));
+	m_position.first = p_x;
+	m_position.second = p_y;
+
+	if (m_sdlWindow)
+		SDL_SetWindowPosition(m_sdlWindow, static_cast<int>(p_x), static_cast<int>(p_y));
 }
 
 void OvWindowing::Window::Minimize() const
 {
-	glfwIconifyWindow(m_glfwWindow);
+	if (m_sdlWindow)
+		SDL_MinimizeWindow(m_sdlWindow);
 }
 
 void OvWindowing::Window::Maximize() const
 {
-	glfwMaximizeWindow(m_glfwWindow);
+	if (m_sdlWindow)
+		SDL_MaximizeWindow(m_sdlWindow);
 }
 
 void OvWindowing::Window::Restore() const
 {
-	glfwRestoreWindow(m_glfwWindow);
+	if (m_sdlWindow)
+		SDL_RestoreWindow(m_sdlWindow);
 }
 
 void OvWindowing::Window::Hide() const
 {
-	glfwHideWindow(m_glfwWindow);
+	if (m_sdlWindow)
+		SDL_HideWindow(m_sdlWindow);
 }
 
 void OvWindowing::Window::Show() const
 {
-	glfwShowWindow(m_glfwWindow);
+	if (m_sdlWindow)
+		SDL_ShowWindow(m_sdlWindow);
 }
 
 void OvWindowing::Window::Focus() const
 {
-	glfwFocusWindow(m_glfwWindow);
+	if (m_sdlWindow)
+		SDL_RaiseWindow(m_sdlWindow);
 }
 
 void OvWindowing::Window::SetShouldClose(bool p_value) const
 {
-	glfwSetWindowShouldClose(m_glfwWindow, p_value);
+	m_shouldClose = p_value;
 }
 
 bool OvWindowing::Window::ShouldClose() const
 {
-	return glfwWindowShouldClose(m_glfwWindow);
+	return m_shouldClose;
 }
 
 void OvWindowing::Window::SetFullscreen(bool p_value)
 {
+	m_fullscreen = p_value;
+
+	if (!m_sdlWindow)
+		return;
+
 	if (p_value)
-		m_fullscreen = true;
+	{
+		SDL_SetWindowSize(m_sdlWindow, static_cast<int>(m_size.first), static_cast<int>(m_size.second));
+		ApplyFullscreenDisplayMode();
+	}
 
-	glfwSetWindowMonitor
-	(
-		m_glfwWindow,
-		p_value ? glfwGetPrimaryMonitor() : nullptr,
-		static_cast<int>(m_position.first),
-		static_cast<int>(m_position.second),
-		static_cast<int>(m_size.first),
-		static_cast<int>(m_size.second),
-		m_refreshRate
-	);
-
-	if (!p_value)
-		m_fullscreen = false;
-
+	SDL_SetWindowFullscreen(m_sdlWindow, p_value);
 }
 
 void OvWindowing::Window::ToggleFullscreen()
@@ -189,68 +191,71 @@ void OvWindowing::Window::ToggleFullscreen()
 
 bool OvWindowing::Window::IsFullscreen() const
 {
-	return m_fullscreen;
+	return m_sdlWindow && (SDL_GetWindowFlags(m_sdlWindow) & SDL_WINDOW_FULLSCREEN);
 }
 
 bool OvWindowing::Window::IsHidden() const
 {
-	return glfwGetWindowAttrib(m_glfwWindow, GLFW_VISIBLE) == GLFW_FALSE;
+	return !m_sdlWindow || (SDL_GetWindowFlags(m_sdlWindow) & SDL_WINDOW_HIDDEN);
 }
 
 bool OvWindowing::Window::IsVisible() const
 {
-	return glfwGetWindowAttrib(m_glfwWindow, GLFW_VISIBLE) == GLFW_TRUE;
+	return m_sdlWindow && !(SDL_GetWindowFlags(m_sdlWindow) & SDL_WINDOW_HIDDEN);
 }
 
 bool OvWindowing::Window::IsMaximized() const
 {
-	return glfwGetWindowAttrib(m_glfwWindow, GLFW_MAXIMIZED) == GLFW_TRUE;
+	return m_sdlWindow && (SDL_GetWindowFlags(m_sdlWindow) & SDL_WINDOW_MAXIMIZED);
 }
 
 bool OvWindowing::Window::IsMinimized() const
 {
-	return glfwGetWindowAttrib(m_glfwWindow, GLFW_MAXIMIZED) == GLFW_FALSE;
+	return m_sdlWindow && (SDL_GetWindowFlags(m_sdlWindow) & SDL_WINDOW_MINIMIZED);
 }
 
 bool OvWindowing::Window::IsFocused() const
 {
-	return glfwGetWindowAttrib(m_glfwWindow, GLFW_FOCUSED) == GLFW_TRUE;
+	return m_sdlWindow && (SDL_GetWindowFlags(m_sdlWindow) & SDL_WINDOW_INPUT_FOCUS);
 }
 
 bool OvWindowing::Window::IsResizable() const
 {
-	return glfwGetWindowAttrib(m_glfwWindow, GLFW_RESIZABLE) == GLFW_TRUE;
+	return m_sdlWindow && (SDL_GetWindowFlags(m_sdlWindow) & SDL_WINDOW_RESIZABLE);
 }
 
 bool OvWindowing::Window::IsDecorated() const
 {
-	return glfwGetWindowAttrib(m_glfwWindow, GLFW_DECORATED) == GLFW_TRUE;;
+	return m_sdlWindow && !(SDL_GetWindowFlags(m_sdlWindow) & SDL_WINDOW_BORDERLESS);
 }
 
 void OvWindowing::Window::MakeCurrentContext() const
 {
-	glfwMakeContextCurrent(m_glfwWindow);
+	// No-op: Vulkan has no current context. The rendering driver is bound
+	// to this window when it is created. Kept for API compatibility.
 }
 
 void OvWindowing::Window::SwapBuffers()
 {
-	if (m_cursorShape.has_value())
+	if (m_cursorShape.has_value() && m_sdlWindow)
 	{
-		glfwSetCursor(m_glfwWindow, m_device.GetCursorInstance(m_cursorShape.value()));
+		if (SDL_Cursor* cursor = m_device.GetCursorInstance(m_cursorShape.value()))
+			SDL_SetCursor(cursor);
 		m_cursorShape.reset();
 	}
 
-	glfwSwapBuffers(m_glfwWindow);
+	// Presentation is performed by OvRendering::Context::Driver
+	// (Driver::OnFrameCompleted submits and presents the swapchain image).
 }
 
 void OvWindowing::Window::SetCursorMode(Cursor::ECursorMode p_cursorMode)
 {
 	m_cursorMode = p_cursorMode;
 
-	// Workaround to avoid mouse issues with RDP sessions on Windows. (https://github.com/glfw/glfw/issues/2463)
-	// This effectively disable the DISABLED cursor mode when in a remote session.
-	// This is far from ideal, but at least it prevents the mouse from going crazy,
-	// which keeps the application usable.
+	if (!m_sdlWindow)
+		return;
+
+	// Workaround to avoid mouse issues with RDP sessions on Windows.
 #if defined(_WIN32)
 	if (p_cursorMode == Cursor::ECursorMode::DISABLED && GetSystemMetrics(SM_REMOTESESSION))
 	{
@@ -258,7 +263,22 @@ void OvWindowing::Window::SetCursorMode(Cursor::ECursorMode p_cursorMode)
 	}
 #endif
 
-	glfwSetInputMode(m_glfwWindow, GLFW_CURSOR, static_cast<int>(p_cursorMode));
+	switch (p_cursorMode)
+	{
+	case Cursor::ECursorMode::DISABLED:
+		SDL_SetWindowRelativeMouseMode(m_sdlWindow, true);
+		SDL_ShowCursor();
+		break;
+	case Cursor::ECursorMode::HIDDEN:
+		SDL_SetWindowRelativeMouseMode(m_sdlWindow, false);
+		SDL_HideCursor();
+		break;
+	case Cursor::ECursorMode::NORMAL:
+	default:
+		SDL_SetWindowRelativeMouseMode(m_sdlWindow, false);
+		SDL_ShowCursor();
+		break;
+	}
 }
 
 void OvWindowing::Window::SetCursorShape(Cursor::ECursorShape p_cursorShape)
@@ -268,13 +288,15 @@ void OvWindowing::Window::SetCursorShape(Cursor::ECursorShape p_cursorShape)
 
 void OvWindowing::Window::SetCursorPosition(int16_t p_x, int16_t p_y)
 {
-	glfwSetCursorPos(m_glfwWindow, static_cast<double>(p_x), static_cast<double>(p_y));
+	if (m_sdlWindow)
+		SDL_WarpMouseInWindow(m_sdlWindow, static_cast<float>(p_x), static_cast<float>(p_y));
 }
 
 void OvWindowing::Window::SetTitle(const std::string& p_title)
 {
 	m_title = p_title;
-	glfwSetWindowTitle(m_glfwWindow, p_title.c_str());
+	if (m_sdlWindow)
+		SDL_SetWindowTitle(m_sdlWindow, p_title.c_str());
 }
 
 void OvWindowing::Window::SetRefreshRate(int32_t p_refreshRate)
@@ -289,9 +311,10 @@ std::string OvWindowing::Window::GetTitle() const
 
 std::pair<uint16_t, uint16_t> OvWindowing::Window::GetSize() const
 {
-	int width, height;
-	glfwGetWindowSize(m_glfwWindow, &width, &height);
-	return std::make_pair(static_cast<uint16_t>(width), static_cast<uint16_t>(height));
+	int width = 0, height = 0;
+	if (m_sdlWindow)
+		SDL_GetWindowSize(m_sdlWindow, &width, &height);
+	return std::make_pair(static_cast<uint16_t>(std::max(width, 0)), static_cast<uint16_t>(std::max(height, 0)));
 }
 
 std::pair<int16_t, int16_t> OvWindowing::Window::GetMinimumSize() const
@@ -306,16 +329,18 @@ std::pair<int16_t, int16_t> OvWindowing::Window::GetMaximumSize() const
 
 std::pair<int16_t, int16_t> OvWindowing::Window::GetPosition() const
 {
-	int x, y;
-	glfwGetWindowPos(m_glfwWindow, &x, &y);
+	int x = 0, y = 0;
+	if (m_sdlWindow)
+		SDL_GetWindowPosition(m_sdlWindow, &x, &y);
 	return std::make_pair(static_cast<int16_t>(x), static_cast<int16_t>(y));
 }
 
 std::pair<uint16_t, uint16_t> OvWindowing::Window::GetFramebufferSize() const
 {
-	int width, height;
-	glfwGetFramebufferSize(m_glfwWindow, &width, &height);
-	return std::make_pair(static_cast<uint16_t>(width), static_cast<uint16_t>(height));
+	int width = 0, height = 0;
+	if (m_sdlWindow)
+		SDL_GetWindowSizeInPixels(m_sdlWindow, &width, &height);
+	return std::make_pair(static_cast<uint16_t>(std::max(width, 0)), static_cast<uint16_t>(std::max(height, 0)));
 }
 
 OvWindowing::Cursor::ECursorMode OvWindowing::Window::GetCursorMode() const
@@ -330,226 +355,160 @@ int32_t OvWindowing::Window::GetRefreshRate() const
 
 std::pair<float, float> OvWindowing::Window::GetContentScale() const
 {
-	std::pair<float, float> scale;
-	glfwGetWindowContentScale(m_glfwWindow, &scale.first, &scale.second);
-	return scale;
+	float scale = m_sdlWindow ? SDL_GetWindowDisplayScale(m_sdlWindow) : 0.0f;
+	if (scale <= 0.0f)
+		scale = 1.0f;
+	return { scale, scale };
 }
 
-GLFWwindow* OvWindowing::Window::GetGlfwWindow() const
+SDL_Window* OvWindowing::Window::GetSdlWindow() const
 {
-	return m_glfwWindow;
+	return m_sdlWindow;
 }
 
-void OvWindowing::Window::CreateGlfwWindow(const Settings::WindowSettings& p_windowSettings)
+OvWindowing::Context::Device& OvWindowing::Window::GetDevice() const
 {
-	GLFWmonitor* selectedMonitor = nullptr;
+	return m_device;
+}
+
+void OvWindowing::Window::CreateSdlWindow(const Settings::WindowSettings& p_windowSettings)
+{
+	SDL_WindowFlags flags = SDL_WINDOW_VULKAN;
+	if (p_windowSettings.resizable)				flags |= SDL_WINDOW_RESIZABLE;
+	if (!p_windowSettings.decorated)				flags |= SDL_WINDOW_BORDERLESS;
+	if (p_windowSettings.floating)				flags |= SDL_WINDOW_ALWAYS_ON_TOP;
+	if (!p_windowSettings.visible)				flags |= SDL_WINDOW_HIDDEN;
+	if (p_windowSettings.maximized)				flags |= SDL_WINDOW_MAXIMIZED;
+	if (m_fullscreen)							flags |= SDL_WINDOW_FULLSCREEN;
+	if (p_windowSettings.focused)				flags |= SDL_WINDOW_INPUT_FOCUS;
+
+	// SDL3's SDL_CreateWindow no longer takes a position: it is applied
+	// after creation with SDL_SetWindowPosition below.
+	m_sdlWindow = SDL_CreateWindow(
+		m_title.c_str(),
+		static_cast<int>(m_size.first),
+		static_cast<int>(m_size.second),
+		flags
+	);
+
+	if (m_sdlWindow)
+	{
+		const int x = (m_position.first == Settings::WindowSettings::DontCare) ?
+			SDL_WINDOWPOS_CENTERED : static_cast<int>(m_position.first);
+		const int y = (m_position.second == Settings::WindowSettings::DontCare) ?
+			SDL_WINDOWPOS_CENTERED : static_cast<int>(m_position.second);
+		SDL_SetWindowPosition(m_sdlWindow, x, y);
+	}
+
+	if (!m_sdlWindow)
+	{
+		Context::Device::ErrorEvent.Invoke(Context::EDeviceError::PLATFORM_ERROR, SDL_GetError());
+		throw std::runtime_error("Failed to create SDL window");
+	}
 
 	if (m_fullscreen)
-		selectedMonitor = glfwGetPrimaryMonitor();
+		ApplyFullscreenDisplayMode();
 
-	glfwWindowHint(GLFW_RESIZABLE,		p_windowSettings.resizable);
-	glfwWindowHint(GLFW_DECORATED,		p_windowSettings.decorated);
-	glfwWindowHint(GLFW_FOCUSED,		p_windowSettings.focused);
-	glfwWindowHint(GLFW_MAXIMIZED,		p_windowSettings.maximized);
-	glfwWindowHint(GLFW_FLOATING,		p_windowSettings.floating);
-	glfwWindowHint(GLFW_VISIBLE,		p_windowSettings.visible);
-	glfwWindowHint(GLFW_AUTO_ICONIFY,	p_windowSettings.autoIconify);
-	glfwWindowHint(GLFW_REFRESH_RATE,	p_windowSettings.refreshRate);
-	glfwWindowHint(GLFW_SAMPLES,		p_windowSettings.samples);
+	UpdateSizeLimit();
+	__WINDOWS_MAP[m_sdlWindow] = this;
+}
 
-	m_glfwWindow = glfwCreateWindow(static_cast<int>(m_size.first), static_cast<int>(m_size.second), m_title.c_str(), selectedMonitor, nullptr);
+void OvWindowing::Window::HandleSdlEvent(const SDL_Event& p_event)
+{
+	using namespace Inputs::Detail;
 
-	if (!m_glfwWindow)
+	switch (p_event.type)
 	{
-		throw std::runtime_error("Failed to create GLFW window"); // TODO: Replace with OvDebug assertion
+	case SDL_EVENT_KEY_DOWN:
+		if (!p_event.key.repeat)
+			KeyPressedEvent.Invoke(static_cast<int>(ToEKey(p_event.key.scancode)));
+		break;
+
+	case SDL_EVENT_KEY_UP:
+		KeyReleasedEvent.Invoke(static_cast<int>(ToEKey(p_event.key.scancode)));
+		break;
+
+	case SDL_EVENT_MOUSE_BUTTON_DOWN:
+		MouseButtonPressedEvent.Invoke(static_cast<int>(ToEMouseButton(p_event.button.button)));
+		break;
+
+	case SDL_EVENT_MOUSE_BUTTON_UP:
+		MouseButtonReleasedEvent.Invoke(static_cast<int>(ToEMouseButton(p_event.button.button)));
+		break;
+
+	case SDL_EVENT_MOUSE_WHEEL:
+	{
+		double x = p_event.wheel.x;
+		double y = p_event.wheel.y;
+		if (p_event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED)
+		{
+			x = -x;
+			y = -y;
+		}
+		MouseScrollEvent.Invoke(x, y);
+		break;
 	}
-	else
+
+	case SDL_EVENT_MOUSE_MOTION:
+		CursorMoveEvent.Invoke(
+			static_cast<int16_t>(p_event.motion.x),
+			static_cast<int16_t>(p_event.motion.y)
+		);
+		break;
+
+	case SDL_EVENT_WINDOW_RESIZED:
+		ResizeEvent.Invoke(
+			static_cast<uint16_t>(std::max(p_event.window.data1, 0)),
+			static_cast<uint16_t>(std::max(p_event.window.data2, 0))
+		);
+		break;
+
+	case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+		FramebufferResizeEvent.Invoke(
+			static_cast<uint16_t>(std::max(p_event.window.data1, 0)),
+			static_cast<uint16_t>(std::max(p_event.window.data2, 0))
+		);
+		break;
+
+	case SDL_EVENT_WINDOW_MOVED:
+		MoveEvent.Invoke(
+			static_cast<int16_t>(p_event.window.data1),
+			static_cast<int16_t>(p_event.window.data2)
+		);
+		break;
+
+	case SDL_EVENT_WINDOW_MINIMIZED:
+		MinimizeEvent.Invoke();
+		break;
+
+	case SDL_EVENT_WINDOW_MAXIMIZED:
+	case SDL_EVENT_WINDOW_RESTORED:
+		MaximizeEvent.Invoke();
+		break;
+
+	case SDL_EVENT_WINDOW_FOCUS_GAINED:
+		GainFocusEvent.Invoke();
+		break;
+
+	case SDL_EVENT_WINDOW_FOCUS_LOST:
+		LostFocusEvent.Invoke();
+		break;
+
+	case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
 	{
-		UpdateSizeLimit();
-		SetPosition(m_position.first, m_position.second);
-		__WINDOWS_MAP[m_glfwWindow] = this;
+		const auto [scaleX, scaleY] = GetContentScale();
+		ContentScaleChangedEvent.Invoke(scaleX, scaleY);
+		break;
 	}
-}
 
-void OvWindowing::Window::BindKeyCallback() const
-{
-	auto keyCallback = [](GLFWwindow* p_window, int p_key, int p_scancode, int p_action, int p_mods)
-	{
-		Window* windowInstance = FindInstance(p_window);
+	case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+		m_shouldClose = true;
+		CloseEvent.Invoke();
+		break;
 
-		if (windowInstance)
-		{
-			if (p_action == GLFW_PRESS)
-				windowInstance->KeyPressedEvent.Invoke(p_key);
-
-			if (p_action == GLFW_RELEASE)
-				windowInstance->KeyReleasedEvent.Invoke(p_key);
-		}
-	};
-
-	glfwSetKeyCallback(m_glfwWindow, keyCallback);
-}
-
-void OvWindowing::Window::BindMouseCallback() const
-{
-	auto mouseCallback = [](GLFWwindow* p_window, int p_button, int p_action, int p_mods)
-	{
-		Window* windowInstance = FindInstance(p_window);
-
-		if (windowInstance)
-		{
-			if (p_action == GLFW_PRESS)
-				windowInstance->MouseButtonPressedEvent.Invoke(p_button);
-
-			if (p_action == GLFW_RELEASE)
-				windowInstance->MouseButtonReleasedEvent.Invoke(p_button);
-		}
-	};
-
-	glfwSetMouseButtonCallback(m_glfwWindow, mouseCallback);
-}
-
-void OvWindowing::Window::BindScrollCallback() const
-{
-	auto scrollCallback = [](GLFWwindow* p_window, double p_xOffset, double p_yOffset)
-	{
-		Window* windowInstance = FindInstance(p_window);
-
-		if (windowInstance)
-		{
-			windowInstance->MouseScrollEvent.Invoke(p_xOffset, p_yOffset);
-		}
-	};
-
-	glfwSetScrollCallback(m_glfwWindow, scrollCallback);
-}
-
-void OvWindowing::Window::BindResizeCallback() const
-{
-	auto resizeCallback = [](GLFWwindow* p_window, int p_width, int p_height)
-	{
-		Window* windowInstance = FindInstance(p_window);
-
-		if (windowInstance)
-		{
-			windowInstance->ResizeEvent.Invoke(static_cast<uint16_t>(p_width), static_cast<uint16_t>(p_height));
-		}
-	};
-
-	glfwSetWindowSizeCallback(m_glfwWindow, resizeCallback);
-}
-
-void OvWindowing::Window::BindFramebufferResizeCallback() const
-{
-	auto framebufferResizeCallback = [](GLFWwindow* p_window, int p_width, int p_height)
-	{
-		Window* windowInstance = FindInstance(p_window);
-
-		if (windowInstance)
-		{
-			windowInstance->FramebufferResizeEvent.Invoke(static_cast<uint16_t>(p_width), static_cast<uint16_t>(p_height));
-		}
-	};
-
-	glfwSetFramebufferSizeCallback(m_glfwWindow, framebufferResizeCallback);
-}
-
-void OvWindowing::Window::BindContentScaleCallback() const
-{
-	auto contentScaleCallback = [](GLFWwindow* p_window, float p_x, float p_y)
-	{
-		Window* windowInstance = FindInstance(p_window);
-
-		if (windowInstance)
-		{
-			windowInstance->ContentScaleChangedEvent.Invoke(p_x, p_y);
-		}
-	};
-
-	glfwSetWindowContentScaleCallback(m_glfwWindow, contentScaleCallback);
-}
-
-void OvWindowing::Window::BindCursorMoveCallback() const
-{
-	auto cursorMoveCallback = [](GLFWwindow* p_window, double p_x, double p_y)
-	{
-		Window* windowInstance = FindInstance(p_window);
-
-		if (windowInstance)
-		{
-			windowInstance->CursorMoveEvent.Invoke(static_cast<int16_t>(p_x), static_cast<int16_t>(p_y));
-		}
-	};
-
-	glfwSetCursorPosCallback(m_glfwWindow, cursorMoveCallback);
-}
-
-void OvWindowing::Window::BindMoveCallback() const
-{
-	auto moveCallback = [](GLFWwindow* p_window, int p_x, int p_y)
-	{
-		Window* windowInstance = FindInstance(p_window);
-
-		if (windowInstance)
-		{
-			windowInstance->MoveEvent.Invoke(static_cast<int16_t>(p_x), static_cast<int16_t>(p_y));
-		}
-	};
-
-	glfwSetWindowPosCallback(m_glfwWindow, moveCallback);
-}
-
-void OvWindowing::Window::BindIconifyCallback() const
-{
-	auto iconifyCallback = [](GLFWwindow* p_window, int p_iconified)
-	{
-		Window* windowInstance = FindInstance(p_window);
-
-		if (windowInstance)
-		{
-			if (p_iconified == GLFW_TRUE)
-				windowInstance->MinimizeEvent.Invoke();
-
-			if (p_iconified == GLFW_FALSE)
-				windowInstance->MaximizeEvent.Invoke();
-		}
-	};
-
-	glfwSetWindowIconifyCallback(m_glfwWindow, iconifyCallback);
-}
-
-void OvWindowing::Window::BindFocusCallback() const
-{
-	auto focusCallback = [](GLFWwindow* p_window, int p_focused)
-	{
-		Window* windowInstance = FindInstance(p_window);
-
-		if (windowInstance)
-		{
-			if (p_focused == GLFW_TRUE)
-				windowInstance->GainFocusEvent.Invoke();
-
-			if (p_focused == GLFW_FALSE)
-				windowInstance->LostFocusEvent.Invoke();
-		}
-	};
-
-	glfwSetWindowFocusCallback(m_glfwWindow, focusCallback);
-}
-
-void OvWindowing::Window::BindCloseCallback() const
-{
-	auto closeCallback = [](GLFWwindow* p_window)
-	{
-		Window* windowInstance = FindInstance(p_window);
-
-		if (windowInstance)
-		{
-			windowInstance->CloseEvent.Invoke();
-		}
-	};
-
-	glfwSetWindowCloseCallback(m_glfwWindow, closeCallback);
+	default:
+		break;
+	}
 }
 
 void OvWindowing::Window::OnResize(uint16_t p_width, uint16_t p_height)
@@ -569,12 +528,51 @@ void OvWindowing::Window::OnMove(int16_t p_x, int16_t p_y)
 
 void OvWindowing::Window::UpdateSizeLimit() const
 {
-	glfwSetWindowSizeLimits
-	(
-		m_glfwWindow,
-		static_cast<int>(m_minimumSize.first),
-		static_cast<int>(m_minimumSize.second),
-		static_cast<int>(m_maximumSize.first),
-		static_cast<int>(m_maximumSize.second)
+	if (!m_sdlWindow)
+		return;
+
+	SDL_SetWindowMinimumSize(
+		m_sdlWindow,
+		std::max(static_cast<int>(m_minimumSize.first), 0),
+		std::max(static_cast<int>(m_minimumSize.second), 0)
 	);
+	SDL_SetWindowMaximumSize(
+		m_sdlWindow,
+		std::max(static_cast<int>(m_maximumSize.first), 0),
+		std::max(static_cast<int>(m_maximumSize.second), 0)
+	);
+}
+
+void OvWindowing::Window::ApplyFullscreenDisplayMode() const
+{
+	if (!m_sdlWindow || m_refreshRate == Settings::WindowSettings::DontCare)
+		return;
+
+	const SDL_DisplayID displayID = SDL_GetDisplayForWindow(m_sdlWindow);
+	if (!displayID)
+		return;
+
+	int count = 0;
+	SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(displayID, &count);
+	if (!modes)
+		return;
+
+	SDL_DisplayMode* bestMode = nullptr;
+	for (int i = 0; i < count; ++i)
+	{
+		if (!modes[i])
+			continue;
+		if (modes[i]->refresh_rate == static_cast<float>(m_refreshRate) &&
+			(m_size.first == 0 || modes[i]->w == static_cast<int>(m_size.first)) &&
+			(m_size.second == 0 || modes[i]->h == static_cast<int>(m_size.second)))
+		{
+			bestMode = modes[i];
+			break;
+		}
+	}
+
+	if (bestMode)
+		SDL_SetWindowFullscreenMode(m_sdlWindow, bestMode);
+
+	SDL_free(modes);
 }

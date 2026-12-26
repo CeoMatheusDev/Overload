@@ -7,15 +7,19 @@
 #include <format>
 #include <ranges>
 
-#include <baregl/Buffer.h>
-#include <baregl/Texture.h>
-#include <baregl/data/UniformInfo.h>
-#include <baregl/math/Vec2.h>
-#include <baregl/math/Vec3.h>
-#include <baregl/math/Vec4.h>
-#include <baregl/math/Mat3.h>
-#include <baregl/math/Mat4.h>
+#include <cstring>
+
 #include <tracy/Tracy.hpp>
+
+#include <OvMaths/FMatrix3.h>
+#include <OvMaths/FMatrix4.h>
+#include <OvMaths/FVector2.h>
+#include <OvMaths/FVector3.h>
+#include <OvMaths/FVector4.h>
+
+#include <OvRendering/Context/Driver.h>
+#include <OvRendering/Data/UniformInfo.h>
+#include <OvRendering/Utils/Conversions.h>
 
 #include <OvDebug/Assertion.h>
 #include <OvDebug/Logger.h>
@@ -47,8 +51,6 @@ namespace
 		ZoneScoped;
 
 		using namespace OvMaths;
-		using namespace OvRendering;
-		using namespace baregl::math;
 
 		auto as = [&]<typename T>() -> std::optional<T> {
 			return
@@ -60,38 +62,50 @@ namespace
 		if (auto value = as.operator()<bool>()) return *value;
 		if (auto value = as.operator()<int>()) return *value;
 		if (auto value = as.operator()<float>()) return *value;
-		if (auto value = as.operator()<Vec2>()) return (FVector2&)*value;
-		if (auto value = as.operator()<Vec3>()) return (FVector3&)*value;
-		if (auto value = as.operator()<Vec4>()) return (FVector4&)*value;
-		if (auto value = as.operator()<Mat3>()) return (FMatrix3&)*value;
-		if (auto value = as.operator()<Mat4>()) return (FMatrix4&)*value;
-		if (auto value = as.operator()<baregl::Texture*>())
+		if (auto value = as.operator()<FVector2>()) return *value;
+		if (auto value = as.operator()<FVector3>()) return *value;
+		if (auto value = as.operator()<FVector4>()) return *value;
+		if (auto value = as.operator()<FMatrix3>()) return *value;
+		if (auto value = as.operator()<FMatrix4>()) return *value;
+		if (auto value = as.operator()<OvRendering::Graphics::Texture*>())
 		{
-			// If the baregl::Texture has a value use it as is
+			// If the graphics texture has a value use it as is
 			if (*value) return *value;
 
 			// If it's nullptr, default to an empty OvRendering::Resources::Texture*
-			return static_cast<Resources::Texture*>(nullptr);
+			return static_cast<OvRendering::Resources::Texture*>(nullptr);
 		}
-		if (auto value = as.operator()<Resources::Texture*>()) return *value;
+		if (auto value = as.operator()<OvRendering::Resources::Texture*>()) return *value;
 
 		return std::monostate{};
 	}
 
-	void BindTexture(
-		baregl::ShaderProgram& p_shader,
-		const std::string& p_uniformName,
-		baregl::Texture* p_texture,
-		baregl::Texture* p_fallback,
-		uint32_t p_textureSlot
-	)
+	uint32_t UniformTypeSize(OvRendering::Types::EUniformType p_type)
 	{
-		if (auto target = p_texture ? p_texture : p_fallback)
+		using enum OvRendering::Types::EUniformType;
+		switch (p_type)
 		{
-			target->Bind(p_textureSlot);
-			p_shader.SetUniform<int>(p_uniformName, p_textureSlot);
+		case BOOL:
+		case INT:
+		case UNSIGNED_INT:
+		case FLOAT:		return 4;
+		case FLOAT_VEC2:	return 8;
+		case FLOAT_VEC3:	return 12;
+		case FLOAT_VEC4:	return 16;
+		case FLOAT_MAT3:	return 48;
+		case FLOAT_MAT4:	return 64;
+		default:			return 0;
 		}
 	}
+
+	template<typename T>
+	std::optional<T> TryGetPropertyValue(const OvRendering::Data::MaterialPropertyType& p_value)
+	{
+		if (const auto* value = std::get_if<T>(&p_value))
+			return *value;
+		return std::nullopt;
+	}
+
 }
 
 OvRendering::Data::Material::Material(OvRendering::Resources::Shader* p_shader)
@@ -115,7 +129,7 @@ void OvRendering::Data::Material::SetShader(OvRendering::Resources::Shader* p_sh
 	}
 }
 
-OvTools::Utils::OptRef<baregl::ShaderProgram> OvRendering::Data::Material::GetVariant(
+OvTools::Utils::OptRef<OvRendering::Graphics::ShaderProgram> OvRendering::Data::Material::GetVariant(
 	std::optional<const std::string_view> p_pass,
 	OvTools::Utils::OptRef<const Data::FeatureSet> p_override
 ) const
@@ -145,13 +159,14 @@ void OvRendering::Data::Material::UpdateProperties()
 
 	for (const auto& variant : variants_view)
 	{
-		for (const auto& [name, uniformInfo] : variant->GetUniforms())
+		for (const auto& uniformInfo : variant->GetUniforms())
 		{
+			const auto& name = uniformInfo.name;
 			usedUniforms.insert(name);
 
 			if (!m_properties.contains(name))
 			{
-				const auto defaultValue = UniformToPropertyValue(uniformInfo.defaultValue);
+				const auto defaultValue = UniformToPropertyValue(uniformInfo.value);
 				m_properties.emplace(name, MaterialProperty{
 					.value = defaultValue,
 					.defaultValue = defaultValue,
@@ -169,8 +184,8 @@ void OvRendering::Data::Material::UpdateProperties()
 OvRendering::Data::MaterialSignatureSet OvRendering::Data::Material::Bind(
 	std::optional<const std::string_view> p_pass,
 	OvTools::Utils::OptRef<const Data::FeatureSet> p_featureSetOverride,
-	baregl::Texture* p_emptyTexture2D,
-	baregl::Texture* p_emptyTextureCube,
+	Graphics::Texture* p_emptyTexture2D,
+	Graphics::Texture* p_emptyTextureCube,
 	std::optional<MaterialSignatureSet> p_previousMaterialSignature
 )
 {
@@ -189,21 +204,194 @@ OvRendering::Data::MaterialSignatureSet OvRendering::Data::Material::Bind(
 		p_emptyTextureCube
 	);
 
-	if (!p_previousMaterialSignature || signature.bindSignature != p_previousMaterialSignature->bindSignature)
+	// Ensure the Vulkan descriptor state for this program and activate it
+	// on the driver (used by the next Driver::Draw call).
+	auto& programState = EnsureProgramState(program, p_emptyTexture2D, p_emptyTextureCube);
+
+	if (auto* driver = Context::Driver::GetInstance())
 	{
-		program.Bind();
+		const uint32_t slot = driver->GetCurrentFrameIndex();
+		driver->SetActiveProgram(&program, programState.descriptorSets[slot]);
 	}
 
 	m_programInUse = program;
 
+	(void)p_previousMaterialSignature;
 	return signature;
+}
+
+OvRendering::Graphics::Texture* OvRendering::Data::Material::ResolvePropertyTexture(const MaterialPropertyType& p_value) const
+{
+	if (const auto* textureHandle = std::get_if<Graphics::Texture*>(&p_value))
+		return *textureHandle;
+
+	if (const auto* texture = std::get_if<OvRendering::Resources::Texture*>(&p_value))
+	{
+		if (*texture != nullptr)
+			return &(*texture)->GetTexture();
+	}
+
+	return nullptr;
+}
+
+OvRendering::Data::Material::MaterialProgramState& OvRendering::Data::Material::EnsureProgramState(
+	Graphics::ShaderProgram& p_program,
+	Graphics::Texture* p_emptyTexture2D,
+	Graphics::Texture* p_emptyTextureCube
+)
+{
+	auto it = m_programStates.find(&p_program);
+	if (it == m_programStates.end())
+		it = m_programStates.emplace(&p_program, std::make_unique<MaterialProgramState>()).first;
+
+	auto& state = *it->second;
+
+	auto* driver = Context::Driver::GetInstance();
+	OVASSERT(driver != nullptr, "Material used without a driver");
+
+	const uint32_t slot = driver->GetCurrentFrameIndex();
+
+	if (!state.initialized)
+	{
+		state.uniformsByName.clear();
+
+		uint32_t uboSize = 16;
+		for (const auto& uniform : p_program.GetUniforms())
+		{
+			state.uniformsByName.emplace(uniform.name, &uniform);
+			if (!uniform.IsSampler())
+				uboSize = std::max(uboSize, uniform.offset + UniformTypeSize(uniform.type));
+		}
+		// std140 blocks are 16-byte aligned
+		state.uboSize = (uboSize + 15) / 16 * 16;
+
+		for (uint32_t i = 0; i < 2; ++i)
+		{
+			state.uniformBuffers[i].Allocate(state.uboSize);
+
+			if (p_program.GetMaterialSetLayout() != VK_NULL_HANDLE)
+			{
+				VkDescriptorSetLayout layout = p_program.GetMaterialSetLayout();
+				VkDescriptorSetAllocateInfo allocInfo{};
+				allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+				allocInfo.descriptorPool = driver->GetDescriptorPool();
+				allocInfo.descriptorSetCount = 1;
+				allocInfo.pSetLayouts = &layout;
+
+				if (vkAllocateDescriptorSets(driver->GetVkDevice(), &allocInfo, &state.descriptorSets[i]) != VK_SUCCESS)
+				{
+					OVLOG_WARNING("Failed to allocate material descriptor set");
+					state.descriptorSets[i] = VK_NULL_HANDLE;
+				}
+			}
+			state.descriptorDirty[i] = true;
+			state.boundTextures[i].clear();
+		}
+
+		state.initialized = true;
+	}
+
+	// Refresh the current slot's descriptor set if the bound textures changed
+	std::vector<Graphics::Texture*> currentTextures;
+	std::vector<VkWriteDescriptorSet> writes;
+	std::vector<VkDescriptorImageInfo> imageInfos;
+	std::vector<VkDescriptorBufferInfo> bufferInfos;
+
+	const bool hasMaterialUBO = p_program.GetMaterialBindingCount() > 0 &&
+		p_program.GetMaterialBindings()[0].binding == 0 &&
+		p_program.GetMaterialBindings()[0].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+
+	if (hasMaterialUBO)
+	{
+		VkDescriptorBufferInfo bufferInfo{};
+		bufferInfo.buffer = state.uniformBuffers[slot].GetVkBuffer();
+		bufferInfo.offset = 0;
+		bufferInfo.range = state.uboSize;
+		bufferInfos.push_back(bufferInfo);
+
+		VkWriteDescriptorSet write{};
+		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		write.dstSet = state.descriptorSets[slot];
+		write.dstBinding = 0;
+		write.dstArrayElement = 0;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		write.descriptorCount = 1;
+		write.pBufferInfo = &bufferInfos.back();
+		writes.push_back(write);
+	}
+
+	for (const auto& uniform : p_program.GetUniforms())
+	{
+		if (!uniform.IsSampler())
+			continue;
+
+		Graphics::Texture* texture = nullptr;
+		if (auto property = GetProperty(uniform.name))
+			texture = ResolvePropertyTexture(property.value().value);
+
+		if (!texture)
+			texture = uniform.type == Types::EUniformType::SAMPLER_CUBE ? p_emptyTextureCube : p_emptyTexture2D;
+
+		currentTextures.push_back(texture);
+
+		if (!texture || !texture->IsValid() || texture->GetVkImageView() == VK_NULL_HANDLE)
+			continue;
+
+		// Sampling requires SHADER_READ_ONLY_OPTIMAL
+		if (texture->GetLayout() != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+		{
+			if (VkCommandBuffer cmd = driver->GetCommandBuffer())
+			{
+				texture->TransitionLayout(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+					OvRendering::Utils::GetFormatAspectMask(texture->GetVkFormat()));
+			}
+		}
+
+		VkDescriptorImageInfo imageInfo{};
+		imageInfo.sampler = texture->GetVkSampler();
+		imageInfo.imageView = texture->GetVkImageView();
+		imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+		imageInfos.push_back(imageInfo);
+
+		VkWriteDescriptorSet write{};
+		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		write.dstSet = state.descriptorSets[slot];
+		write.dstBinding = uniform.binding;
+		write.dstArrayElement = 0;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		write.descriptorCount = 1;
+		write.pImageInfo = &imageInfos.back();
+		writes.push_back(write);
+	}
+
+	const bool texturesChanged = currentTextures != state.boundTextures[slot];
+	if ((state.descriptorDirty[slot] || texturesChanged) && !writes.empty() &&
+		state.descriptorSets[slot] != VK_NULL_HANDLE)
+	{
+		// Writes reference imageInfos/bufferInfos by pointer into vectors that may
+		// reallocate during push_back; rebuild pImageInfo/pBufferInfo pointers first.
+		size_t bufferInfoIndex = 0;
+		size_t imageInfoIndex = 0;
+		for (auto& write : writes)
+		{
+			if (write.descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+				write.pBufferInfo = &bufferInfos[bufferInfoIndex++];
+			else if (write.descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+				write.pImageInfo = &imageInfos[imageInfoIndex++];
+		}
+		vkUpdateDescriptorSets(driver->GetVkDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+		state.descriptorDirty[slot] = false;
+		state.boundTextures[slot] = currentTextures;
+	}
+
+	return state;
 }
 
 void OvRendering::Data::Material::UploadProperties(
 	bool uploadStableProperties,
 	bool uploadSingleUseProperties,
-	baregl::Texture* p_emptyTexture2D,
-	baregl::Texture* p_emptyTextureCube
+	Graphics::Texture* /*p_emptyTexture2D*/,
+	Graphics::Texture* /*p_emptyTextureCube*/
 )
 {
 	ZoneScoped;
@@ -211,93 +399,101 @@ void OvRendering::Data::Material::UploadProperties(
 	OVASSERT(m_programInUse.has_value(), "Cannot upload properties before binding");
 
 	using namespace OvMaths;
-	using namespace baregl::math;
-	using enum baregl::types::EUniformType;
+	using namespace Types;
 
 	auto& program = m_programInUse.value();
+
+	auto stateIt = m_programStates.find(&program);
+	if (stateIt == m_programStates.end())
+		return;
+	auto& state = *stateIt->second;
+
+	auto* driver = Context::Driver::GetInstance();
+	OVASSERT(driver != nullptr, "Material used without a driver");
+	const uint32_t slot = driver->GetCurrentFrameIndex();
+
+	// CPU staging buffer for the whole material UBO, seeded from the shadow
+	// copy so properties not touched by this upload keep their previous values.
+	if (state.shadowData.size() != state.uboSize)
+		state.shadowData.assign(state.uboSize, 0);
+	std::vector<uint8_t> uboData = state.shadowData;
+
+	auto writeBytes = [&](uint32_t p_offset, const void* p_data, uint32_t p_size) {
+		if (p_offset + p_size <= uboData.size() && p_data)
+			std::memcpy(uboData.data() + p_offset, p_data, p_size);
+	};
 
 	for (auto& [name, prop] : m_properties)
 	{
 		if (!uploadStableProperties && !prop.singleUse) continue;
 		if (!uploadSingleUseProperties && prop.singleUse) continue;
 
-		const auto uniformData = program.GetUniformInfo(name);
+		const auto uniformIt = state.uniformsByName.find(name);
+		if (uniformIt == state.uniformsByName.end())
+			continue; // Skip: current program isn't using this uniform
 
-		// Skip this property if the current program isn't using its associated uniform
-		if (!uniformData)
-		{
-			continue;
-		}
-
+		const auto& uniformInfo = *uniformIt->second;
 		auto& value = prop.value;
-		auto uniformType = uniformData.value().get().type;
+		const uint32_t offset = uniformInfo.offset;
 
-		// Iterating over the properties to set them in the shader.
-		// This could have been cleaner with a visitor, but the performance impact
-		// is not worth it. This is a critical path in the rendering pipeline.
-
-		if (uniformType == BOOL)
+		switch (uniformInfo.type)
 		{
-			program.SetUniform<int>(name, static_cast<int>(std::get<bool>(value)));
-		}
-		else if (uniformType == INT)
-		{
-			program.SetUniform<int>(name, std::get<int>(value));
-		}
-		else if (uniformType == FLOAT)
-		{
-			program.SetUniform<float>(name, std::get<float>(value));
-		}
-		else if (uniformType == FLOAT_VEC2)
-		{
-			program.SetUniform<Vec2>(name, (Vec2&)(std::get<FVector2>(value)));
-		}
-		else if (uniformType == FLOAT_VEC3)
-		{
-			program.SetUniform<Vec3>(name, (Vec3&)std::get<FVector3>(value));
-		}
-		else if (uniformType == FLOAT_VEC4)
-		{
-			program.SetUniform<Vec4>(name, (Vec4&)std::get<FVector4>(value));
-		}
-		else if (uniformType == FLOAT_MAT3)
-		{
-			const auto t = FMatrix3::Transpose(std::get<FMatrix3>(value));
-			program.SetUniform<Mat3>(name, (Mat3&)t);
-		}
-		else if (uniformType == FLOAT_MAT4)
-		{
-			const auto t = FMatrix4::Transpose(std::get<FMatrix4>(value));
-			program.SetUniform<Mat4>(name, (Mat4&)t);
-		}
-		else if (uniformType == SAMPLER_2D || uniformType == SAMPLER_CUBE)
-		{
-			baregl::Texture* handle = nullptr;
-			if (auto textureHandle = std::get_if<baregl::Texture*>(&value))
+		case EUniformType::BOOL:
+			if (auto v = TryGetPropertyValue<bool>(value))
 			{
-				handle = *textureHandle;
+				const uint32_t bits = *v ? 1u : 0u;
+				writeBytes(offset, &bits, 4);
 			}
-			else if (auto texture = std::get_if<Resources::Texture*>(&value))
+			break;
+		case EUniformType::INT:
+		case EUniformType::UNSIGNED_INT:
+			if (auto v = TryGetPropertyValue<int>(value))
 			{
-				if (*texture != nullptr)
+				const int32_t bits = *v;
+				writeBytes(offset, &bits, 4);
+			}
+			break;
+		case EUniformType::FLOAT:
+			if (auto v = TryGetPropertyValue<float>(value))
+				writeBytes(offset, &*v, 4);
+			break;
+		case EUniformType::FLOAT_VEC2:
+			if (auto v = TryGetPropertyValue<FVector2>(value))
+				writeBytes(offset, &v->x, 8);
+			break;
+		case EUniformType::FLOAT_VEC3:
+			if (auto v = TryGetPropertyValue<FVector3>(value))
+				writeBytes(offset, &v->x, 12);
+			break;
+		case EUniformType::FLOAT_VEC4:
+			if (auto v = TryGetPropertyValue<FVector4>(value))
+				writeBytes(offset, &v->x, 16);
+			break;
+		case EUniformType::FLOAT_MAT3:
+			if (auto v = TryGetPropertyValue<FMatrix3>(value))
+			{
+				auto t = FMatrix3::Transpose(*v);
+				// Column-major into std140 columns (stride 16)
+				for (uint32_t col = 0; col < 3; ++col)
 				{
-					handle = &(*texture)->GetTexture();
+					const float column[3] = { t(0, col), t(1, col), t(2, col) };
+					writeBytes(offset + col * 16, column, 12);
 				}
 			}
-			
-			const auto textureIndex = uniformData.value().get().textureIndex;
-
-			OVASSERT(textureIndex.has_value(), std::format("No texture index found for uniform: {}", name));
-
-			BindTexture(
-				program,
-				name,
-				handle,
-				uniformType == SAMPLER_2D ?
-					p_emptyTexture2D :
-					p_emptyTextureCube,
-				textureIndex.value()
-			);
+			break;
+		case EUniformType::FLOAT_MAT4:
+			if (auto v = TryGetPropertyValue<FMatrix4>(value))
+			{
+				auto t = FMatrix4::Transpose(*v);
+				float elements[16];
+				for (uint32_t col = 0; col < 4; ++col)
+					for (uint32_t row = 0; row < 4; ++row)
+						elements[col * 4 + row] = t(row, col);
+				writeBytes(offset, elements, 64);
+			}
+			break;
+		default:
+			break; // Samplers are bound through descriptor sets (see EnsureProgramState)
 		}
 
 		if (prop.singleUse)
@@ -305,6 +501,9 @@ void OvRendering::Data::Material::UploadProperties(
 			value = prop.defaultValue;
 		}
 	}
+
+	state.shadowData = uboData;
+	state.uniformBuffers[slot].Upload(uboData.data());
 }
 
 void OvRendering::Data::Material::Unbind(bool p_resetBoundProgram)
@@ -314,10 +513,8 @@ void OvRendering::Data::Material::Unbind(bool p_resetBoundProgram)
 	OVASSERT(IsValid(), "Attempting to unbind an invalid material.");
 	OVASSERT(m_programInUse.has_value(), "Attempting to unbind a material that hasn't been bound");
 
-	if (p_resetBoundProgram)
-	{
-		m_programInUse->Unbind();
-	}
+	// Vulkan: programs are not bound statefully; nothing to reset.
+	(void)p_resetBoundProgram;
 
 	m_programInUse.reset();
 }
@@ -608,9 +805,9 @@ void OvRendering::Data::Material::InvalidatePropertySignature()
 }
 
 OvRendering::Data::MaterialSignatureSet OvRendering::Data::Material::CalculateSignature(
-	baregl::ShaderProgram& p_selectedProgram,
-	baregl::Texture* p_emptyTexture2D,
-	baregl::Texture* p_emptyTextureCube
+	Graphics::ShaderProgram& p_selectedProgram,
+	Graphics::Texture* p_emptyTexture2D,
+	Graphics::Texture* p_emptyTextureCube
 )
 {
 	ZoneScoped;
@@ -635,4 +832,3 @@ OvRendering::Data::MaterialSignatureSet OvRendering::Data::Material::CalculateSi
 
 	return signature;
 }
-

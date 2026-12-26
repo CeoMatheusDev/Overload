@@ -6,9 +6,9 @@
 
 #pragma once
 
-#include <baregl/Framebuffer.h>
-#include <baregl/Texture.h>
-#include <baregl/Buffer.h>
+#include <OvRendering/Graphics/Framebuffer.h>
+#include <OvRendering/Graphics/Texture.h>
+#include <OvRendering/Graphics/Buffer.h>
 
 #include <OvCore/ECS/Components/AComponent.h>
 #include <OvCore/Rendering/PingPongFramebuffer.h>
@@ -163,7 +163,7 @@ namespace OvCore::ECS::Components
 		/**
 		* Returns the last complete cubemap captured by the reflection probe
 		*/
-		std::shared_ptr<baregl::Texture> GetCubemap() const;
+		std::shared_ptr<OvRendering::Graphics::Texture> GetCubemap() const;
 
 		/**
 		* Serialize the component
@@ -190,8 +190,13 @@ namespace OvCore::ECS::Components
 		void _AllocateResources();
 		void _PrepareUBO();
 		std::vector<uint32_t> _GetCaptureFaceIndices();
-		baregl::Framebuffer& _GetTargetFramebuffer() const;
-		baregl::Buffer& _GetUniformBuffer() const;
+		OvRendering::Graphics::Framebuffer& _GetTargetFramebuffer() const;
+		/**
+		* Returns the CPU-side UBO data (see ReflectionUBO.ovfxh layout)
+		*/
+		const std::byte* _GetUBOData() const;
+
+		static constexpr size_t kUBODataSize = 124;
 		bool _IsDoubleBuffered() const;
 
 		friend class OvCore::Rendering::ReflectionRenderPass;
@@ -206,9 +211,9 @@ namespace OvCore::ECS::Components
 	private:
 		// Double buffering so we can render to progressively one while reading from the other
 		Rendering::PingPongFramebuffer m_framebuffers;
-		std::array<std::shared_ptr<baregl::Texture>, 2> m_cubemaps;
-		OvTools::Utils::CircularIterator<std::shared_ptr<baregl::Texture>, 2> m_cubemapIterator;
-		std::unique_ptr<baregl::Buffer> m_uniformBuffer;
+		std::array<std::shared_ptr<OvRendering::Graphics::Texture>, 2> m_cubemaps;
+		OvTools::Utils::CircularIterator<std::shared_ptr<OvRendering::Graphics::Texture>, 2> m_cubemapIterator;
+		std::array<std::byte, kUBODataSize> m_uboData = {};
 		uint32_t m_captureFaceIndex = 0; // Current frame index in the capture process
 		std::optional<CaptureRequestDesc> m_captureRequest = std::nullopt;
 		bool m_isAnyCubemapComplete = false;

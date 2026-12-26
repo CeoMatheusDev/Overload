@@ -97,8 +97,8 @@ namespace OvRendering::Core
 		*/
 		virtual void Blit(
 			OvRendering::Data::PipelineState p_pso,
-			baregl::Framebuffer& p_src,
-			baregl::Framebuffer& p_dst,
+			Graphics::Framebuffer& p_src,
+			Graphics::Framebuffer& p_dst,
 			OvRendering::Data::Material& p_material,
 			OvRendering::Settings::EBlitFlags p_flags = OvRendering::Settings::EBlitFlags::DEFAULT
 		);
@@ -123,8 +123,8 @@ namespace OvRendering::Core
 	protected:
 		Data::FrameDescriptor m_frameDescriptor;
 		Context::Driver& m_driver;
-		baregl::Texture m_emptyTexture2D;
-		baregl::Texture m_emptyTextureCube;
+		Graphics::Texture m_emptyTexture2D;
+		Graphics::Texture m_emptyTextureCube;
 		OvRendering::Resources::Mesh m_unitQuad;
 		OvRendering::Data::PipelineState m_basePipelineState;
 		bool m_isDrawing;

@@ -8,5 +8,9 @@
 
 #include <tracy/Tracy.hpp>
 
-#include <baregl/detail/glad/glad.h>
-#include <tracy/TracyOpenGL.hpp>
+// GPU profiling zones (TracyOpenGL/TracyVulkan) were removed with the
+// OpenGL backend. TracyGpuZone is kept as a CPU zone so existing call
+// sites keep compiling without behavioural changes.
+#ifndef TracyGpuZone
+#define TracyGpuZone(name) ZoneScopedN(name)
+#endif

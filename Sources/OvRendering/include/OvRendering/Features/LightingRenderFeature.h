@@ -12,7 +12,7 @@
 #include "OvRendering/Entities/Light.h"
 #include "OvRendering/Data/Frustum.h"
 
-#include <baregl/Buffer.h>
+#include <OvRendering/Graphics/Buffer.h>
 
 namespace OvRendering::Features
 {
@@ -56,6 +56,6 @@ namespace OvRendering::Features
 
 	private:
 		uint32_t m_bufferBindingPoint;
-		std::unique_ptr<baregl::Buffer> m_lightBuffer;
+		std::unique_ptr<Graphics::Buffer> m_lightBuffer;
 	};
 }

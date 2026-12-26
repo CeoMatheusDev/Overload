@@ -12,7 +12,7 @@
 #include <OvCore/ResourceManagement/ShaderManager.h>
 #include <OvRendering/Utils/Profiling.h>
 
-#include <baregl/data/TextureDesc.h>
+#include <OvRendering/Data/TextureDesc.h>
 
 // Implementation reference: https://learnopengl.com/Guest-Articles/2022/Phys.-Based-Bloom
 
@@ -24,18 +24,18 @@ namespace OvCore::Rendering::PostProcess::BloomConstants
 
 namespace
 {
-	const auto kBloomTextureDesc = baregl::data::TextureDesc{
+	const auto kBloomTextureDesc = OvRendering::Data::TextureDesc{
 		.width = 1, // Unknown size at this point
 		.height = 1,
-		.minFilter = baregl::types::ETextureFilteringMode::LINEAR,
-		.magFilter = baregl::types::ETextureFilteringMode::LINEAR,
-		.horizontalWrap = baregl::types::ETextureWrapMode::CLAMP_TO_EDGE,
-		.verticalWrap = baregl::types::ETextureWrapMode::CLAMP_TO_EDGE,
-		.internalFormat = baregl::types::EInternalFormat::RGBA32F,
+		.minFilter = OvRendering::Types::ETextureFilteringMode::LINEAR,
+		.magFilter = OvRendering::Types::ETextureFilteringMode::LINEAR,
+		.horizontalWrap = OvRendering::Types::ETextureWrapMode::CLAMP_TO_EDGE,
+		.verticalWrap = OvRendering::Types::ETextureWrapMode::CLAMP_TO_EDGE,
+		.internalFormat = OvRendering::Types::EInternalFormat::RGBA32F,
 		.useMipMaps = false,
-		.mutableDesc = baregl::data::MutableTextureDesc{
-			.format = baregl::types::EFormat::RGBA,
-			.type = baregl::types::EPixelDataType::FLOAT
+		.mutableDesc = OvRendering::Data::MutableTextureDesc{
+			.format = OvRendering::Types::EFormat::RGBA,
+			.type = OvRendering::Types::EPixelDataType::FLOAT
 		}
 	};
 
@@ -43,23 +43,23 @@ namespace
 	{
 		uint16_t width;
 		uint16_t height;
-		baregl::Framebuffer& target;
+		OvRendering::Graphics::Framebuffer& target;
 	};
 }
 
 OvCore::Rendering::PostProcess::BloomEffect::BloomEffect(OvRendering::Core::CompositeRenderer& p_renderer) :
 	AEffect(p_renderer),
 	m_bloomSamplingBuffers{
-		baregl::Framebuffer{"BloomSamplingBuffer0"},
-		baregl::Framebuffer{"BloomSamplingBuffer1"},
-		baregl::Framebuffer{"BloomSamplingBuffer2"},
-		baregl::Framebuffer{"BloomSamplingBuffer3"},
-		baregl::Framebuffer{"BloomSamplingBuffer4"},
-		baregl::Framebuffer{"BloomSamplingBuffer5"},
-		baregl::Framebuffer{"BloomSamplingBuffer6"},
-		baregl::Framebuffer{"BloomSamplingBuffer7"},
-		baregl::Framebuffer{"BloomSamplingBuffer8"},
-		baregl::Framebuffer{"BloomSamplingBuffer9"}
+		OvRendering::Graphics::Framebuffer{"BloomSamplingBuffer0"},
+		OvRendering::Graphics::Framebuffer{"BloomSamplingBuffer1"},
+		OvRendering::Graphics::Framebuffer{"BloomSamplingBuffer2"},
+		OvRendering::Graphics::Framebuffer{"BloomSamplingBuffer3"},
+		OvRendering::Graphics::Framebuffer{"BloomSamplingBuffer4"},
+		OvRendering::Graphics::Framebuffer{"BloomSamplingBuffer5"},
+		OvRendering::Graphics::Framebuffer{"BloomSamplingBuffer6"},
+		OvRendering::Graphics::Framebuffer{"BloomSamplingBuffer7"},
+		OvRendering::Graphics::Framebuffer{"BloomSamplingBuffer8"},
+		OvRendering::Graphics::Framebuffer{"BloomSamplingBuffer9"}
 	},
 	m_bloomOutputBuffer{ "BloomOutputBuffer" }
 {
@@ -101,8 +101,8 @@ bool OvCore::Rendering::PostProcess::BloomEffect::IsApplicable(const EffectSetti
 
 void OvCore::Rendering::PostProcess::BloomEffect::Draw(
 	OvRendering::Data::PipelineState p_pso,
-	baregl::Framebuffer& p_src,
-	baregl::Framebuffer& p_dst,
+	OvRendering::Graphics::Framebuffer& p_src,
+	OvRendering::Graphics::Framebuffer& p_dst,
 	const EffectSettings& p_settings
 )
 {
@@ -151,8 +151,8 @@ void OvCore::Rendering::PostProcess::BloomEffect::Draw(
 	m_renderer.Blit(p_pso, p_src, m_bloomOutputBuffer, m_blitMaterial);
 
 	auto downsamplingPass = [&](
-		baregl::Framebuffer& p_src,
-		baregl::Framebuffer& p_dst,
+		OvRendering::Graphics::Framebuffer& p_src,
+		OvRendering::Graphics::Framebuffer& p_dst,
 		const OvMaths::FVector2& p_srcRes 
 	) {
 		m_downsamplingMaterial.SetProperty("_InputResolution", p_srcRes, true);
@@ -183,15 +183,15 @@ void OvCore::Rendering::PostProcess::BloomEffect::Draw(
 
 	// Custom PSO for the upsampling pass, allowing us to use additive blending (accumulation)
 	auto upsamplingPSO = p_pso;
-	upsamplingPSO.blendingSrcFactor = baregl::types::EBlendingFactor::ONE;
-	upsamplingPSO.blendingDestFactor = baregl::types::EBlendingFactor::ONE;
-	upsamplingPSO.blendingEquation = baregl::types::EBlendingEquation::FUNC_ADD;
+	upsamplingPSO.blendingSrcFactor = OvRendering::Types::EBlendingFactor::ONE;
+	upsamplingPSO.blendingDestFactor = OvRendering::Types::EBlendingFactor::ONE;
+	upsamplingPSO.blendingEquation = OvRendering::Types::EBlendingEquation::FUNC_ADD;
 
 	m_upsamplingMaterial.SetProperty("_FilterRadius", BloomConstants::kFilterRadius, true);
 
 	auto upsamplingPass = [&](
-		baregl::Framebuffer& p_src,
-		baregl::Framebuffer& p_dst
+		OvRendering::Graphics::Framebuffer& p_src,
+		OvRendering::Graphics::Framebuffer& p_dst
 	) {
 		m_renderer.Blit(upsamplingPSO, p_src, p_dst, m_upsamplingMaterial, (DEFAULT & ~RESIZE_DST_TO_MATCH_SRC) | USE_MATERIAL_STATE_MASK);
 	};
@@ -205,8 +205,8 @@ void OvCore::Rendering::PostProcess::BloomEffect::Draw(
 	upsamplingPass(bloomMips[0].target, m_bloomOutputBuffer);
 
 	// Final pass, interpolate bloom result with the input image
-	const auto bloomTex = m_bloomOutputBuffer.GetAttachment<baregl::Texture>(baregl::types::EFramebufferAttachment::COLOR);
-	m_bloomMaterial.SetProperty("_BloomTexture", &bloomTex.value().get());
+	const auto bloomTex = m_bloomOutputBuffer.GetAttachment<OvRendering::Graphics::Texture>(OvRendering::Types::EFramebufferAttachment::COLOR);
+	m_bloomMaterial.SetProperty("_BloomTexture", bloomTex);
 	m_bloomMaterial.SetProperty("_BloomStrength", std::min(bloomSettings.intensity * 0.04f, 1.0f));
 	m_renderer.Blit(p_pso, p_src, p_dst, m_bloomMaterial);
 }

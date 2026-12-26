@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "OvRendering/Features/LightingRenderFeature.h"
+#include "OvRendering/Context/Driver.h"
 #include "OvRendering/Core/CompositeRenderer.h"
 
 OvRendering::Features::LightingRenderFeature::LightingRenderFeature(
@@ -17,7 +18,7 @@ OvRendering::Features::LightingRenderFeature::LightingRenderFeature(
 	ARenderFeature(p_renderer, p_executionPolicy),
 	m_bufferBindingPoint(p_bufferBindingPoint)
 {
-	m_lightBuffer = std::make_unique<baregl::Buffer>();
+	// The light SSBO is uploaded through the driver global buffers (set 1, binding 8).
 }
 
 bool IsLightInFrustum(const OvRendering::Entities::Light& p_light, const OvRendering::Data::Frustum& p_frustum)
@@ -35,7 +36,8 @@ bool IsLightInFrustum(const OvRendering::Entities::Light& p_light, const OvRende
 
 void OvRendering::Features::LightingRenderFeature::Bind() const
 {
-	m_lightBuffer->Bind(baregl::types::EBufferType::SHADER_STORAGE, m_bufferBindingPoint);
+	// Global buffers are bound through descriptor sets by the driver:
+	// nothing to do here (the upload happened in OnBeginFrame).
 }
 
 uint32_t OvRendering::Features::LightingRenderFeature::GetBufferBindingPoint() const
@@ -65,11 +67,18 @@ void OvRendering::Features::LightingRenderFeature::OnBeginFrame(const Data::Fram
 		}
 	}
 
-	const auto lightMatricesView = std::span{ lightMatrices };
-
-	if (m_lightBuffer->Allocate(lightMatricesView.size_bytes(), baregl::types::EAccessSpecifier::STREAM_DRAW))
+	if (auto* driver = Context::Driver::GetInstance())
 	{
-		m_lightBuffer->Upload(lightMatricesView.data());
+		const uint64_t byteSize = static_cast<uint64_t>(lightMatrices.size()) * sizeof(OvMaths::FMatrix4);
+		if (byteSize > 0)
+		{
+			driver->UploadGlobalBuffer(
+				Context::Driver::kGlobalBindingLightsSSBO,
+				VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+				lightMatrices.data(),
+				byteSize
+			);
+		}
 	}
 
 	Bind();
@@ -77,5 +86,5 @@ void OvRendering::Features::LightingRenderFeature::OnBeginFrame(const Data::Fram
 
 void OvRendering::Features::LightingRenderFeature::OnEndFrame()
 {
-	m_lightBuffer->Unbind();
+	// Nothing to unbind: the global descriptor set stays bound for the whole frame.
 }

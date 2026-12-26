@@ -9,16 +9,13 @@
 #include <cstdint>
 #include <bitset>
 
-#include <baregl/types/EBlendingEquation.h>
-#include <baregl/types/EBlendingFactor.h>
-#include <baregl/types/EComparaisonAlgorithm.h>
-#include <baregl/types/ECullFace.h>
-#include <baregl/types/EOperation.h>
-#include <baregl/types/EPixelDataFormat.h>
-#include <baregl/types/EPixelDataType.h>
-#include <baregl/types/EPrimitiveMode.h>
-#include <baregl/types/ERasterizationMode.h>
-#include <baregl/types/ERenderingCapability.h>
+#include <OvRendering/Types/EBlendingEquation.h>
+#include <OvRendering/Types/EBlendingFactor.h>
+#include <OvRendering/Types/ECompareFunction.h>
+#include <OvRendering/Types/ECullFace.h>
+#include <OvRendering/Types/EPrimitiveMode.h>
+#include <OvRendering/Types/ERasterizationMode.h>
+#include <OvRendering/Types/EStencilOperation.h>
 
 namespace OvRendering::Data
 {
@@ -46,18 +43,18 @@ namespace OvRendering::Data
 				uint8_t stencilFuncMask : 8;
 
 				// B3
-				baregl::types::EComparaisonAlgorithm stencilFuncOp : 3;
-				baregl::types::EOperation stencilOpFail : 3;
-				baregl::types::ECullFace cullFace : 2;
+				Types::ECompareFunction stencilFuncOp : 3;
+				Types::EStencilOperation stencilOpFail : 3;
+				Types::ECullFace cullFace : 2;
 
 				// B4
-				baregl::types::EOperation depthOpFail : 3;
-				baregl::types::EOperation bothOpFail : 3;
-				baregl::types::ERasterizationMode rasterizationMode : 2;
+				Types::EStencilOperation depthOpFail : 3;
+				Types::EStencilOperation bothOpFail : 3;
+				Types::ERasterizationMode rasterizationMode : 2;
 
 				// B5
 				uint8_t lineWidthPow2 : 3;
-				baregl::types::EComparaisonAlgorithm depthFunc : 3;
+				Types::ECompareFunction depthFunc : 3;
 				bool depthWriting : 1;
 				bool blending : 1;
 
@@ -87,11 +84,11 @@ namespace OvRendering::Data
 				// 4 bytes left in B7
 
 				// B8
-				baregl::types::EBlendingFactor blendingSrcFactor : 5;
-				baregl::types::EBlendingEquation blendingEquation : 3;
+				Types::EBlendingFactor blendingSrcFactor : 5;
+				Types::EBlendingEquation blendingEquation : 3;
 
 				// B9
-				baregl::types::EBlendingFactor blendingDestFactor : 5;
+				Types::EBlendingFactor blendingDestFactor : 5;
 				// 3 bytes left in B9
 			};
 
