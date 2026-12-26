@@ -119,8 +119,26 @@ bool OvRendering::Resources::Mesh::HasSkinningData() const
 	return m_hasSkinningData;
 }
 
+const std::vector<OvMaths::FVector3>& OvRendering::Resources::Mesh::GetPositions() const
+{
+	return m_positions;
+}
+
+const std::vector<uint32_t>& OvRendering::Resources::Mesh::GetIndices() const
+{
+	return m_indices;
+}
+
 void OvRendering::Resources::Mesh::Upload(std::span<const Geometry::Vertex> p_vertices, std::span<const uint32_t> p_indices)
 {
+	m_positions.clear();
+	m_positions.reserve(p_vertices.size());
+
+	for (const auto& vertex : p_vertices)
+		m_positions.emplace_back(vertex.position[0], vertex.position[1], vertex.position[2]);
+
+	m_indices.assign(p_indices.begin(), p_indices.end());
+
 	if (m_vertexBuffer.Allocate(p_vertices.size_bytes()))
 	{
 		m_vertexBuffer.Upload(p_vertices.data());
@@ -149,6 +167,14 @@ void OvRendering::Resources::Mesh::Upload(std::span<const Geometry::Vertex> p_ve
 
 void OvRendering::Resources::Mesh::Upload(std::span<const Geometry::SkinnedVertex> p_vertices, std::span<const uint32_t> p_indices)
 {
+	m_positions.clear();
+	m_positions.reserve(p_vertices.size());
+
+	for (const auto& vertex : p_vertices)
+		m_positions.emplace_back(vertex.position[0], vertex.position[1], vertex.position[2]);
+
+	m_indices.assign(p_indices.begin(), p_indices.end());
+
 	if (m_vertexBuffer.Allocate(p_vertices.size_bytes()))
 	{
 		m_vertexBuffer.Upload(p_vertices.data());

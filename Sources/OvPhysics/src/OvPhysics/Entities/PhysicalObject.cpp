@@ -17,6 +17,7 @@ using namespace OvPhysics::Tools;
 using namespace OvPhysics::Settings;
 
 physx::PxPhysics* OvPhysics::Entities::PhysicalObject::s_physics = nullptr;
+physx::PxTolerancesScale OvPhysics::Entities::PhysicalObject::s_tolerancesScale;
 OvPhysics::Settings::CollisionMatrix OvPhysics::Entities::PhysicalObject::s_collisionMatrix;
 
 OvTools::Eventing::Event<OvPhysics::Entities::PhysicalObject&>	OvPhysics::Entities::PhysicalObject::CreatedEvent;
@@ -137,7 +138,12 @@ bool OvPhysics::Entities::PhysicalObject::IsKinematic() const
 
 bool OvPhysics::Entities::PhysicalObject::IsStatic() const
 {
-	return !m_kinematic && m_mass <= 0.0f;
+	return !SupportsDynamicSimulation() || (!m_kinematic && m_mass <= 0.0f);
+}
+
+bool OvPhysics::Entities::PhysicalObject::SupportsDynamicSimulation() const
+{
+	return true;
 }
 
 OvPhysics::Entities::PhysicalObject::EActivationState OvPhysics::Entities::PhysicalObject::GetActivationState() const
@@ -485,16 +491,17 @@ void OvPhysics::Entities::PhysicalObject::CreateBody(const Settings::BodySetting
 
 	CreateShape();
 
-	if (!m_shape)
+	/* A shape may legitimately be missing at this point: mesh colliders are created before
+	 * their cooked geometry is known, and receive their shape later (see PhysicalMesh::SetMesh) */
+	if (m_shape)
 	{
-		OVLOG_ERROR("Failed to create the PhysX shape of a PhysicalObject");
-		m_material->release();
-		m_material = nullptr;
-		return;
+		UpdateShapeGeometry();
+		ApplyCollisionFilter();
 	}
-
-	UpdateShapeGeometry();
-	ApplyCollisionFilter();
+	else
+	{
+		OVLOG_WARNING("Creating a PhysicalObject without a shape (Missing or invalid geometry)");
+	}
 
 	const physx::PxTransform pose = Conversion::ToPxTransform(*m_transform);
 
@@ -510,9 +517,12 @@ void OvPhysics::Entities::PhysicalObject::CreateBody(const Settings::BodySetting
 		m_actor = m_body;
 	}
 
-	m_actor->attachShape(*m_shape);
-	m_shape->userData = this;
-	m_shape->release(); // The actor now owns the shape
+	if (m_shape)
+	{
+		m_actor->attachShape(*m_shape);
+		m_shape->userData = this;
+		m_shape->release(); // The actor now owns the shape
+	}
 
 	m_actor->userData = this;
 

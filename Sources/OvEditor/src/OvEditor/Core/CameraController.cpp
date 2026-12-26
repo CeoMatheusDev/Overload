@@ -4,11 +4,15 @@
 * @licence: MIT
 */
 
+#include <algorithm>
+#include <cmath>
+
 #include <imgui.h>
 
 #include <OvCore/ECS/Components/CAmbientBoxLight.h>
 #include <OvCore/ECS/Components/CAmbientSphereLight.h>
 #include <OvCore/ECS/Components/CPhysicalBox.h>
+#include <OvCore/ECS/Components/CPhysicalMeshCollider.h>
 #include <OvCore/ECS/Components/CPhysicalCapsule.h>
 #include <OvCore/ECS/Components/CPhysicalSphere.h>
 
@@ -44,6 +48,14 @@ float GetActorFocusDist(OvCore::ECS::Actor& p_actor)
 				),
 				pb->GetSize().z * p_actor.transform.GetWorldScale().z
 			) * 1.5f);
+		}
+
+		if (auto pm = p_actor.GetComponent<OvCore::ECS::Components::CPhysicalMeshCollider>())
+		{
+			pm->UpdateCollisionMesh();
+
+			const float radius = pm->GetBoundingRadius() * std::max(std::max(std::abs(p_actor.transform.GetWorldScale().x), std::abs(p_actor.transform.GetWorldScale().y)), std::abs(p_actor.transform.GetWorldScale().z));
+			distance = std::max(distance, radius * 1.5f);
 		}
 
 		if (auto ps = p_actor.GetComponent<OvCore::ECS::Components::CPhysicalSphere>())

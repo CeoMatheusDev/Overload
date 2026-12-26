@@ -19,6 +19,7 @@ namespace OvPhysics::Core { class PhysicsEngine; }
 namespace physx
 {
 	class PxPhysics;
+	class PxTolerancesScale;
 	class PxActor;
 	class PxRigidActor;
 	class PxRigidDynamic;
@@ -277,6 +278,16 @@ namespace OvPhysics::Entities
 		virtual void SetLocalScaling(const OvMaths::FVector3& p_scaling);
 
 		/**
+		* Returns true if the shape of this object can be simulated as a dynamic body.
+		* Triangle meshes for instance are only supported as static geometry by PhysX.
+		*/
+		virtual bool SupportsDynamicSimulation() const;
+
+		/* Internal */
+		void CreateBody(const Settings::BodySettings& p_bodySettings);
+		Settings::BodySettings DestroyBody();
+
+		/**
 		* Applies the collision layer of the physical object (and the collision matrix) to its shape
 		*/
 		void ApplyCollisionFilter();
@@ -287,9 +298,6 @@ namespace OvPhysics::Entities
 	private:
 		bool IsBodyInScene() const;
 
-		/* Internal */
-		void CreateBody(const Settings::BodySettings& p_bodySettings);
-		Settings::BodySettings DestroyBody();
 		void ApplyVelocityFactors();
 
 		/* Needed by the physics engine */
@@ -338,6 +346,7 @@ namespace OvPhysics::Entities
 
 		/* PhysX relatives */
 		static physx::PxPhysics* s_physics;
+		static physx::PxTolerancesScale s_tolerancesScale;
 		static Settings::CollisionMatrix s_collisionMatrix;
 		physx::PxRigidActor* m_actor = nullptr;
 		physx::PxRigidDynamic* m_body = nullptr;

@@ -17,6 +17,9 @@
 #include <OvCore/ECS/Components/CModelRenderer.h>  
 #include <OvCore/ECS/Components/CPhysicalBox.h>  
 #include <OvCore/ECS/Components/CPhysicalCapsule.h>  
+#include <OvCore/ECS/Components/CPhysicalConvex.h>  
+#include <OvCore/ECS/Components/CPhysicalMeshCollider.h>  
+#include <OvCore/ECS/Components/CPhysicalMesh.h>  
 #include <OvCore/ECS/Components/CPhysicalSphere.h>  
 #include <OvCore/ECS/Components/CPointLight.h>  
 #include <OvCore/ECS/Components/CPostProcessStack.h>  
@@ -192,6 +195,23 @@ void BindLuaComponents(sol::state& p_luaState)
 		"SetRadius", &CPhysicalCapsule::SetRadius,
 		"GetHeight", &CPhysicalCapsule::GetHeight,
 		"SetHeight", &CPhysicalCapsule::SetHeight
+	);
+
+	p_luaState.new_usertype<CPhysicalMeshCollider>("PhysicalMeshCollider",
+		sol::base_classes, sol::bases<CPhysicalObject>(),
+		"GetMeshIndex", &CPhysicalMeshCollider::GetMeshIndex,
+		"SetMeshIndex", &CPhysicalMeshCollider::SetMeshIndex,
+		"HasCollisionMesh", &CPhysicalMeshCollider::HasCollisionMesh,
+		"GetTriangleCount", &CPhysicalMeshCollider::GetTriangleCount,
+		"UpdateCollisionMesh", [](CPhysicalMeshCollider& p_this) { return p_this.UpdateCollisionMesh(); }
+	);
+
+	p_luaState.new_usertype<CPhysicalMesh>("PhysicalMesh",
+		sol::base_classes, sol::bases<CPhysicalObject, CPhysicalMeshCollider>()
+	);
+
+	p_luaState.new_usertype<CPhysicalConvex>("PhysicalConvex",
+		sol::base_classes, sol::bases<CPhysicalObject, CPhysicalMeshCollider>()
 	);
 
 	p_luaState.new_enum<OvRendering::Settings::EProjectionMode>("ProjectionMode", {
