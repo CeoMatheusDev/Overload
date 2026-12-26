@@ -33,6 +33,7 @@ namespace physx
 namespace OvPhysics::Entities
 {
 	class Joint;
+	class CharacterController;
 
 	/**
 	* Base class for any entity that is physical
@@ -403,6 +404,16 @@ namespace OvPhysics::Entities
 		OvTools::Eventing::Event<PhysicalObject&>			TriggerStartEvent;
 		OvTools::Eventing::Event<PhysicalObject&>			TriggerStayEvent;
 		OvTools::Eventing::Event<PhysicalObject&>			TriggerStopEvent;
+
+		/*
+		* Character controllers are not physical objects, and their pairs are never simulated (A
+		* character handles its own collisions through scene queries). The engine therefore
+		* queries the triggers overlapping a character every step, and reports them here. Those
+		* events are only invoked on triggers, and they respect the collision layers.
+		*/
+		OvTools::Eventing::Event<CharacterController&>		CharacterTriggerStartEvent;
+		OvTools::Eventing::Event<CharacterController&>		CharacterTriggerStayEvent;
+		OvTools::Eventing::Event<CharacterController&>		CharacterTriggerStopEvent;
 
 	private:
 		/* Transform stuff */

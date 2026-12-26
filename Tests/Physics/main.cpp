@@ -22,10 +22,12 @@
 * 13. overlapping triggers are detected by the engine (PhysX never pairs two trigger shapes)
 * 14. a trigger listener can create, disable or destroy physical objects without corrupting the
 *     engine state (the events are dispatched out of the iteration)
-* 15. a character controller is invisible to the simulation: it does not activate triggers and
-*     the dynamic bodies pass through it
+* 15. a character controller is invisible to the simulation: the dynamic bodies pass through it
 * 16. a triangle mesh cannot be a trigger (PhysX restriction), and asking for one does not
 *     remove the collisions of the mesh
+* 17. a character controller activates the triggers it overlaps (Detected by the engine with an
+*     overlap query, since PhysX never simulates the pairs of a character), following the
+*     collision layers
 *
 * It is meant to be built and run by Tests/Physics/run.sh, which also builds the PhysX SDK.
 */
@@ -246,10 +248,12 @@ int main()
 
 		int collectorStarts = 0, collectorStays = 0, collectorStops = 0;
 		bool collected = false;
+		std::string sequence;
 
 		collector.TriggerStartEvent += [&](Entities::PhysicalObject& p_other)
 		{
 			++collectorStarts;
+			sequence += 'S';
 
 			if (!collected)
 			{
@@ -257,8 +261,8 @@ int main()
 				p_other.SetEnabled(false); // The item is collected, the pair is erased while reported
 			}
 		};
-		collector.TriggerStayEvent += [&collectorStays](Entities::PhysicalObject&) { ++collectorStays; };
-		collector.TriggerStopEvent += [&collectorStops](Entities::PhysicalObject&) { ++collectorStops; };
+		collector.TriggerStayEvent += [&collectorStays, &sequence](Entities::PhysicalObject&) { ++collectorStays; sequence += 'T'; };
+		collector.TriggerStopEvent += [&collectorStops, &sequence](Entities::PhysicalObject&) { ++collectorStops; sequence += 'P'; };
 
 		for (int i = 0; i < 5; ++i)
 			engine.Update(kStep);
@@ -268,7 +272,8 @@ int main()
 		Check(collectorStarts == 1, "a trigger listener is invoked once when it disables the object it overlaps");
 		Check(collected && !item.IsEnabled(), "a trigger listener can disable the object it overlaps");
 		Check(collectorStops == 1, "collecting an item inside TriggerStart reports TriggerStop");
-		Check(collectorStays <= 1, "a collected item does not send TriggerStay anymore");
+		Check(collectorStays == 0, "a collected item does not send TriggerStay anymore");
+		Check(sequence == "SP", "the only events of a collected item are its start and its stop");
 
 		const int staysAfterCollection = collectorStays;
 
@@ -687,23 +692,14 @@ int main()
 		controller.SetEnabled(true);
 		Check(controller.IsEnabled(), "the character controller can be enabled back");
 
-		/* A character only moves through the scene queries: it must stay invisible to the
-		 * simulation (No trigger events, and no interaction with the dynamic bodies) */
+		/* A character only moves through the scene queries: the simulation never simulates its
+		 * pairs, so the dynamic bodies pass through it (Its triggers are covered by section 17) */
 		FTransform ghostFloorTransform(FVector3(area + 30.0f, 0.0f, 0.0f));
 		Entities::PhysicalBox ghostFloor(ghostFloorTransform, FVector3(5.0f, 0.1f, 5.0f));
 		ghostFloor.SetMass(0.0f);
 
 		Entities::CharacterController ghostController(settings);
 		ghostController.SetPosition({ area + 30.0f, 3.0f, 0.0f });
-
-		/* The character stands in a trigger volume */
-		FTransform characterTriggerTransform(FVector3(area + 30.0f, 3.0f, 0.0f));
-		Entities::PhysicalBox characterTrigger(characterTriggerTransform, FVector3(2.0f, 2.0f, 2.0f));
-		characterTrigger.SetMass(0.0f);
-		characterTrigger.SetTrigger(true);
-
-		int characterTriggerStarts = 0;
-		characterTrigger.TriggerStartEvent += [&characterTriggerStarts](Entities::PhysicalObject&) { ++characterTriggerStarts; };
 
 		for (int i = 0; i < 240; ++i)
 		{
@@ -712,7 +708,6 @@ int main()
 		}
 
 		Check(ghostController.IsGrounded(), "a character standing still is grounded");
-		Check(characterTriggerStarts == 0, "a character controller does not activate triggers");
 
 		/* A body dropped on the character passes through it and reaches the floor */
 		FTransform droppedTransform(FVector3(area + 30.0f, 8.0f, 0.0f));
@@ -1190,6 +1185,115 @@ int main()
 
 		convex.SetTrigger(true);
 		Check(convex.IsTrigger(), "a convex hull can be a trigger");
+	}
+
+	/* ---------------------------------------------------------------- 17. character triggers */
+	std::cout << "\ncharacter controller triggers\n";
+	{
+		Settings::CharacterControllerSettings settings;
+		settings.layer = 0;
+
+		FTransform walkFloorTransform(FVector3(2400.0f, 0.0f, 0.0f));
+		Entities::PhysicalBox walkFloor(walkFloorTransform, FVector3(5.0f, 0.1f, 5.0f));
+		walkFloor.SetMass(0.0f);
+
+		Entities::CharacterController walker(settings);
+		walker.SetPosition({ 2400.0f, 3.0f, 0.0f });
+
+		/* A coin (A static trigger on the layer of the character) at the feet of the character */
+		FTransform coinTransform(FVector3(2400.0f, 0.6f, 0.0f));
+		Entities::PhysicalBox coin(coinTransform, FVector3(0.6f, 0.6f, 0.6f));
+		coin.SetMass(0.0f);
+		coin.SetTrigger(true);
+
+		int coinStarts = 0, coinStays = 0, coinStops = 0;
+		int physicalStarts = 0;
+
+		coin.CharacterTriggerStartEvent += [&coinStarts](Entities::CharacterController&) { ++coinStarts; };
+		coin.CharacterTriggerStayEvent += [&coinStays](Entities::CharacterController&) { ++coinStays; };
+		coin.CharacterTriggerStopEvent += [&coinStops](Entities::CharacterController&) { ++coinStops; };
+		coin.TriggerStartEvent += [&physicalStarts](Entities::PhysicalObject&) { ++physicalStarts; };
+
+		for (int i = 0; i < 60; ++i)
+		{
+			walker.Move({ 0.0f, 0.0f, 0.0f }, kStep);
+			engine.Update(kStep);
+		}
+
+		std::cout << "  character starts=" << coinStarts << " stays=" << coinStays << " stops=" << coinStops << "\n";
+
+		Check(walker.IsGrounded(), "the character walking on the floor is grounded");
+		Check(coinStarts == 1, "a character controller activates the triggers it overlaps");
+		Check(coinStays > 0, "a character controller keeps the triggers it overlaps alive");
+		Check(coinStops == 0, "a character standing in a trigger does not end the overlap");
+		Check(physicalStarts == 0, "a character is never reported as a physical trigger pair");
+
+		/* The character walks out of the trigger */
+		walker.SetPosition({ 2410.0f, 1.2f, 0.0f });
+
+		for (int i = 0; i < 5; ++i)
+		{
+			walker.Move({ 0.0f, 0.0f, 0.0f }, kStep);
+			engine.Update(kStep);
+		}
+
+		Check(coinStops == 1, "leaving a trigger reports the stop of the character overlap");
+
+		const int staysAfterLeaving = coinStays;
+
+		for (int i = 0; i < 10; ++i)
+		{
+			walker.Move({ 0.0f, 0.0f, 0.0f }, kStep);
+			engine.Update(kStep);
+		}
+
+		Check(coinStays == staysAfterLeaving, "no ghost character TriggerStay once the overlap is over");
+
+		coin.SetEnabled(false);
+
+		/* A door (A trigger on another layer) only reacts when the layers collide */
+		engine.SetLayerCollision(0, 1, false);
+
+		FTransform doorTransform(FVector3(2400.0f, 0.6f, 0.0f));
+		Entities::PhysicalBox door(doorTransform, FVector3(0.6f, 0.6f, 0.6f));
+		door.SetMass(0.0f);
+		door.SetLayer(1);
+		door.SetTrigger(true);
+
+		int doorStarts = 0, doorStops = 0;
+		door.CharacterTriggerStartEvent += [&doorStarts](Entities::CharacterController&) { ++doorStarts; };
+		door.CharacterTriggerStopEvent += [&doorStops](Entities::CharacterController&) { ++doorStops; };
+
+		walker.SetPosition({ 2400.0f, 1.2f, 0.0f });
+
+		for (int i = 0; i < 10; ++i)
+		{
+			walker.Move({ 0.0f, 0.0f, 0.0f }, kStep);
+			engine.Update(kStep);
+		}
+
+		Check(doorStarts == 0, "a character ignores the triggers of the layers it does not collide with");
+
+		engine.SetLayerCollision(0, 1, true);
+
+		for (int i = 0; i < 10; ++i)
+		{
+			walker.Move({ 0.0f, 0.0f, 0.0f }, kStep);
+			engine.Update(kStep);
+		}
+
+		Check(doorStarts == 1, "a character activates the triggers of the layers it collides with");
+
+		/* Disabling the trigger while the character is inside reports a stop */
+		door.SetEnabled(false);
+
+		for (int i = 0; i < 5; ++i)
+		{
+			walker.Move({ 0.0f, 0.0f, 0.0f }, kStep);
+			engine.Update(kStep);
+		}
+
+		Check(doorStops == 1, "disabling a trigger reports the stop of the character overlap");
 	}
 
 	std::cout << "\n" << (g_failures == 0 ? "all checks passed" : std::to_string(g_failures) + " check(s) failed") << "\n";
