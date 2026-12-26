@@ -92,6 +92,12 @@ bool OvPhysics::Entities::PhysicalMesh::SupportsDynamicSimulation() const
 	return false;
 }
 
+bool OvPhysics::Entities::PhysicalMesh::SupportsTrigger() const
+{
+	/* PhysX does not support trigger shapes made of a triangle mesh */
+	return false;
+}
+
 void OvPhysics::Entities::PhysicalMesh::AttachShape()
 {
 	if (!m_actor)

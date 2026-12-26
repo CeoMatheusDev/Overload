@@ -143,6 +143,12 @@ namespace OvPhysics::Entities
 		bool IsTrigger() const;
 
 		/**
+		* Returns true if the shape of this object can be used as a trigger.
+		* Triangle meshes for instance cannot be trigger shapes in PhysX.
+		*/
+		virtual bool SupportsTrigger() const;
+
+		/**
 		* Returns true if the physical object is kinematic
 		*/
 		bool IsKinematic() const;

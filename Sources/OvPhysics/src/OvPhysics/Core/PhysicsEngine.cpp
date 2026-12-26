@@ -285,12 +285,19 @@ void OvPhysics::Core::PhysicsEngine::PreUpdate()
 
 void OvPhysics::Core::PhysicsEngine::PostUpdate()
 {
-	std::for_each(m_physicalObjects.begin(), m_physicalObjects.end(), std::mem_fn(&PhysicalObject::UpdateFTransform));
+	/* The objects are copied, since applying the transform of an object can wake up listeners
+	 * that create or destroy other physical objects */
+	for (PhysicalObject* object : GetAlivePhysicalObjects())
+		if (IsPhysicalObjectAlive(object))
+			object->UpdateFTransform();
 
 	/* Trigger/trigger pairs are detected after the simulation, before the stay events */
 	TriggerTriggerEvents();
 
 	TriggerStayEvents();
+
+	/* The listeners run here, once the engine is done touching its own containers */
+	DispatchEvents();
 }
 
 std::uint32_t OvPhysics::Core::PhysicsEngine::Update(float p_deltaTime)
@@ -449,6 +456,9 @@ void OvPhysics::Core::PhysicsEngine::RefilterPhysicalObjects()
 	PhysicalObject::s_collisionMatrix = m_collisionMatrix;
 	Entities::CharacterController::s_collisionMatrix = m_collisionMatrix;
 
+	/* Character controllers are not physical objects: their shape has to be updated by hand */
+	Entities::CharacterController::RefilterControllers();
+
 	for (auto& physicalObject : m_physicalObjects)
 	{
 		PhysicalObject& object = physicalObject.get();
@@ -473,6 +483,7 @@ void OvPhysics::Core::PhysicsEngine::ListenToPhysicalObjects()
 void OvPhysics::Core::PhysicsEngine::Consider(PhysicalObject& p_toConsider)
 {
 	m_physicalObjects.push_back(std::ref(p_toConsider));
+	m_alivePhysicalObjects.insert(std::addressof(p_toConsider));
 }
 
 void OvPhysics::Core::PhysicsEngine::Unconsider(PhysicalObject& p_toUnconsider)
@@ -487,8 +498,136 @@ void OvPhysics::Core::PhysicsEngine::Unconsider(PhysicalObject& p_toUnconsider)
 			m_physicalObjects.erase(found);
 	}
 
+	m_alivePhysicalObjects.erase(std::addressof(p_toUnconsider));
+
 	/* The object is being destroyed, its listeners cannot be safely invoked anymore */
 	ClearTriggerContacts(p_toUnconsider, false);
+}
+
+bool OvPhysics::Core::PhysicsEngine::IsPhysicalObjectAlive(const PhysicalObject* p_object) const
+{
+	return p_object && m_alivePhysicalObjects.find(p_object) != m_alivePhysicalObjects.end();
+}
+
+std::vector<OvPhysics::Entities::PhysicalObject*> OvPhysics::Core::PhysicsEngine::GetAlivePhysicalObjects() const
+{
+	std::vector<PhysicalObject*> objects;
+	objects.reserve(m_physicalObjects.size());
+
+	for (const auto& object : m_physicalObjects)
+		objects.push_back(std::addressof(object.get()));
+
+	return objects;
+}
+
+void OvPhysics::Core::PhysicsEngine::QueueEvent(PendingEvent::EType p_type, PhysicalObject& p_target, PhysicalObject& p_other)
+{
+	PendingEvent event;
+	event.type = p_type;
+	event.target = std::addressof(p_target);
+	event.other = std::addressof(p_other);
+
+	m_pendingEvents.push_back(event);
+}
+
+void OvPhysics::Core::PhysicsEngine::QueueEvent(PendingEvent::EType p_type, PhysicalObject& p_target, PhysicalObject& p_other, const ContactInfo& p_contact)
+{
+	PendingEvent event;
+	event.type = p_type;
+	event.target = std::addressof(p_target);
+	event.other = std::addressof(p_other);
+	event.contact = p_contact;
+
+	m_pendingEvents.push_back(event);
+}
+
+/*
+* A collision is reported to both of its participants, and each of them receives its own
+* contact details (The normal and the impulse are relative to the object receiving the event).
+*/
+void OvPhysics::Core::PhysicsEngine::QueueCollision
+(
+	PendingEvent::EType p_type,
+	PhysicalObject& p_first,
+	PhysicalObject& p_second,
+	const ContactInfo& p_firstContact,
+	const ContactInfo& p_secondContact
+)
+{
+	const bool isStart = p_type == PendingEvent::EType::COLLISION_START;
+	const bool isStay = p_type == PendingEvent::EType::COLLISION_STAY;
+
+	const PendingEvent::EType contactType = isStart ? PendingEvent::EType::CONTACT_START
+		: isStay ? PendingEvent::EType::CONTACT_STAY
+		: PendingEvent::EType::CONTACT_STOP;
+
+	QueueEvent(p_type, p_first, p_second);
+	QueueEvent(p_type, p_second, p_first);
+
+	QueueEvent(contactType, p_first, p_second, p_firstContact);
+	QueueEvent(contactType, p_second, p_first, p_secondContact);
+}
+
+void OvPhysics::Core::PhysicsEngine::DispatchEvents()
+{
+	if (m_dispatchingEvents)
+		return;
+
+	m_dispatchingEvents = true;
+
+	while (!m_pendingEvents.empty())
+	{
+		const PendingEvent event = m_pendingEvents.front();
+		m_pendingEvents.pop_front();
+
+		/* A listener may have destroyed one of the objects involved in a pending event */
+		if (!IsPhysicalObjectAlive(event.target) || !IsPhysicalObjectAlive(event.other))
+			continue;
+
+		PhysicalObject& target = *event.target;
+		PhysicalObject& other = *event.other;
+
+		switch (event.type)
+		{
+		case PendingEvent::EType::COLLISION_START:
+			target.CollisionStartEvent.Invoke(other);
+			break;
+
+		case PendingEvent::EType::COLLISION_STAY:
+			target.CollisionStayEvent.Invoke(other);
+			break;
+
+		case PendingEvent::EType::COLLISION_STOP:
+			target.CollisionStopEvent.Invoke(other);
+			break;
+
+		case PendingEvent::EType::CONTACT_START:
+			target.ContactStartEvent.Invoke(other, event.contact);
+			break;
+
+		case PendingEvent::EType::CONTACT_STAY:
+			target.ContactStayEvent.Invoke(other, event.contact);
+			break;
+
+		case PendingEvent::EType::CONTACT_STOP:
+			target.ContactStopEvent.Invoke(other, event.contact);
+			break;
+
+		case PendingEvent::EType::TRIGGER_START:
+			target.TriggerStartEvent.Invoke(other);
+			break;
+
+		case PendingEvent::EType::TRIGGER_STAY:
+			target.TriggerStayEvent.Invoke(other);
+			break;
+
+		case PendingEvent::EType::TRIGGER_STOP:
+			target.TriggerStopEvent.Invoke(other);
+			break;
+		}
+	}
+
+	m_dispatchingEvents = false;
 }
 
 void OvPhysics::Core::PhysicsEngine::Consider(physx::PxRigidActor& p_toConsider)
@@ -547,12 +686,16 @@ void OvPhysics::Core::PhysicsEngine::ClearTriggerContacts(PhysicalObject& p_obje
 
 	for (const auto& [first, second] : stoppedContacts)
 	{
+		/* ClearTriggerContacts can be called from a listener (A script disabling an object), in
+		 * which case the stop events are queued and reported by the dispatching loop */
 		if (first->IsTrigger())
-			first->TriggerStopEvent.Invoke(*second);
+			QueueEvent(PendingEvent::EType::TRIGGER_STOP, *first, *second);
 
 		if (second->IsTrigger())
-			second->TriggerStopEvent.Invoke(*first);
+			QueueEvent(PendingEvent::EType::TRIGGER_STOP, *second, *first);
 	}
+
+	DispatchEvents();
 }
 
 PhysicalObject* OvPhysics::Core::PhysicsEngine::FindPhysicalObject(physx::PxActor* p_actor) const
@@ -566,7 +709,10 @@ PhysicalObject* OvPhysics::Core::PhysicsEngine::FindPhysicalObject(physx::PxActo
 
 void OvPhysics::Core::PhysicsEngine::TriggerStayEvents()
 {
-	std::vector<std::pair<std::uintptr_t, std::uintptr_t>> endedContacts;
+	using Key = std::pair<std::uintptr_t, std::uintptr_t>;
+
+	std::vector<Key> stays;
+	std::vector<Key> endedContacts;
 
 	for (auto& [key, contact] : m_triggerEvents)
 	{
@@ -579,33 +725,50 @@ void OvPhysics::Core::PhysicsEngine::TriggerStayEvents()
 
 		if (contact.lastFrame != m_currentFrame)
 		{
-			if (contact.first->IsTrigger())
-				contact.first->TriggerStayEvent.Invoke(*contact.second);
-
-			if (contact.second->IsTrigger())
-				contact.second->TriggerStayEvent.Invoke(*contact.first);
-
 			contact.lastFrame = m_currentFrame;
+			stays.push_back(key);
 		}
 	}
 
-	/* The pairs are removed from the container that is being iterated above, hence the deferral */
-	for (const auto& key : endedContacts)
+	/* The events are queued, the container is never observed by a listener halfway through */
+	for (const Key& key : stays)
 	{
-		const auto it = m_triggerEvents.find(key);
+		const auto found = m_triggerEvents.find(key);
 
-		if (it == m_triggerEvents.end())
+		if (found == m_triggerEvents.end())
 			continue;
 
-		TriggerContact& contact = it->second;
+		const TriggerContact& contact = found->second;
 
 		if (contact.first->IsTrigger())
-			contact.first->TriggerStopEvent.Invoke(*contact.second);
+			QueueEvent(PendingEvent::EType::TRIGGER_STAY, *contact.first, *contact.second);
 
 		if (contact.second->IsTrigger())
-			contact.second->TriggerStopEvent.Invoke(*contact.first);
+			QueueEvent(PendingEvent::EType::TRIGGER_STAY, *contact.second, *contact.first);
+	}
 
-		m_triggerEvents.erase(it);
+	for (const Key& key : endedContacts)
+	{
+		const auto found = m_triggerEvents.find(key);
+
+		if (found == m_triggerEvents.end())
+			continue;
+
+		const TriggerContact& contact = found->second;
+
+		const bool firstIsTrigger = contact.first->IsTrigger();
+		const bool secondIsTrigger = contact.second->IsTrigger();
+
+		PhysicalObject* first = contact.first;
+		PhysicalObject* second = contact.second;
+
+		m_triggerEvents.erase(found);
+
+		if (firstIsTrigger)
+			QueueEvent(PendingEvent::EType::TRIGGER_STOP, *first, *second);
+
+		if (secondIsTrigger)
+			QueueEvent(PendingEvent::EType::TRIGGER_STOP, *second, *first);
 	}
 }
 
@@ -614,9 +777,14 @@ void OvPhysics::Core::PhysicsEngine::TriggerTriggerEvents()
 	if (!m_scene)
 		return;
 
-	for (const auto& objectReference : m_physicalObjects)
+	/* The list is copied, so that a listener that creates or destroys a physical object cannot
+	 * invalidate the iteration (The events themselves are dispatched at the end of the step) */
+	for (PhysicalObject* objectPtr : GetAlivePhysicalObjects())
 	{
-		PhysicalObject& object = objectReference.get();
+		if (!IsPhysicalObjectAlive(objectPtr))
+			continue;
+
+		PhysicalObject& object = *objectPtr;
 
 		if (!object.IsTrigger() || !object.IsEnabled())
 			continue;
@@ -691,18 +859,20 @@ void OvPhysics::Core::PhysicsEngine::ReportTriggerContact(PhysicalObject& p_firs
 		contact.first = address0 < address1 ? std::addressof(p_first) : std::addressof(p_second);
 		contact.second = address0 < address1 ? std::addressof(p_second) : std::addressof(p_first);
 		contact.manual = p_manual;
+
+		/* The pair is created here, so the creation events are reported for this step */
 		contact.lastFrame = m_currentFrame;
 
 		if (p_first.IsTrigger())
 		{
-			p_first.TriggerStartEvent.Invoke(p_second);
-			p_first.TriggerStayEvent.Invoke(p_second);
+			QueueEvent(PendingEvent::EType::TRIGGER_START, p_first, p_second);
+			QueueEvent(PendingEvent::EType::TRIGGER_STAY, p_first, p_second);
 		}
 
 		if (p_second.IsTrigger())
 		{
-			p_second.TriggerStartEvent.Invoke(p_first);
-			p_second.TriggerStayEvent.Invoke(p_first);
+			QueueEvent(PendingEvent::EType::TRIGGER_START, p_second, p_first);
+			QueueEvent(PendingEvent::EType::TRIGGER_STAY, p_second, p_first);
 		}
 	}
 
@@ -747,11 +917,13 @@ void OvPhysics::Core::PhysicsEngine::onContact(const physx::PxContactPairHeader&
 	if (object0->IsTrigger() || object1->IsTrigger())
 		return;
 
+	/* The events are queued and dispatched once the whole step has been processed, so that a
+	 * listener can safely destroy the objects involved in the remaining pairs (See QueueEvent) */
 	for (physx::PxU32 i = 0; i < p_nbPairs; ++i)
 	{
 		const physx::PxPairFlags events = p_pairs[i].events;
 
-		/* Extracting the contacts is only possible when the controller did not get deleted */
+		/* Extracting the contacts is only possible when the shapes did not get deleted */
 		const bool removedShapes =
 			p_pairs[i].flags.isSet(physx::PxContactPairFlag::eREMOVED_SHAPE_0) ||
 			p_pairs[i].flags.isSet(physx::PxContactPairFlag::eREMOVED_SHAPE_1);
@@ -764,35 +936,16 @@ void OvPhysics::Core::PhysicsEngine::onContact(const physx::PxContactPairHeader&
 
 		if (events.isSet(physx::PxPairFlag::eNOTIFY_TOUCH_FOUND))
 		{
-			object0->CollisionStartEvent.Invoke(*object1);
-			object1->CollisionStartEvent.Invoke(*object0);
-
-			object0->CollisionStayEvent.Invoke(*object1);
-			object1->CollisionStayEvent.Invoke(*object0);
-
-			object0->ContactStartEvent.Invoke(*object1, contact0);
-			object1->ContactStartEvent.Invoke(*object0, contact1);
-
-			object0->ContactStayEvent.Invoke(*object1, contact0);
-			object1->ContactStayEvent.Invoke(*object0, contact1);
+			QueueCollision(PendingEvent::EType::COLLISION_START, *object0, *object1, contact0, contact1);
+			QueueCollision(PendingEvent::EType::COLLISION_STAY, *object0, *object1, contact0, contact1);
 		}
 		else if (events.isSet(physx::PxPairFlag::eNOTIFY_TOUCH_PERSISTS))
 		{
-			object0->CollisionStayEvent.Invoke(*object1);
-			object1->CollisionStayEvent.Invoke(*object0);
-
-			object0->ContactStayEvent.Invoke(*object1, contact0);
-			object1->ContactStayEvent.Invoke(*object0, contact1);
+			QueueCollision(PendingEvent::EType::COLLISION_STAY, *object0, *object1, contact0, contact1);
 		}
 
 		if (events.isSet(physx::PxPairFlag::eNOTIFY_TOUCH_LOST))
-		{
-			object0->CollisionStopEvent.Invoke(*object1);
-			object1->CollisionStopEvent.Invoke(*object0);
-
-			object0->ContactStopEvent.Invoke(*object1, contact0);
-			object1->ContactStopEvent.Invoke(*object0, contact1);
-		}
+			QueueCollision(PendingEvent::EType::COLLISION_STOP, *object0, *object1, contact0, contact1);
 	}
 }
 
@@ -801,6 +954,11 @@ void OvPhysics::Core::PhysicsEngine::onTrigger(physx::PxTriggerPair* p_pairs, ph
 	for (physx::PxU32 i = 0; i < p_count; ++i)
 	{
 		const physx::PxTriggerPair& pair = p_pairs[i];
+
+		/* One of the shapes does not exist anymore, the pair cannot be reported */
+		if (pair.flags.isSet(physx::PxTriggerPairFlag::eREMOVED_SHAPE_TRIGGER) ||
+			pair.flags.isSet(physx::PxTriggerPairFlag::eREMOVED_SHAPE_OTHER))
+			continue;
 
 		PhysicalObject* triggerObject = FindPhysicalObject(pair.triggerActor);
 		PhysicalObject* otherObject = FindPhysicalObject(pair.otherActor);
@@ -819,13 +977,20 @@ void OvPhysics::Core::PhysicsEngine::onTrigger(physx::PxTriggerPair* p_pairs, ph
 		}
 		else if (pair.status == physx::PxPairFlag::eNOTIFY_TOUCH_LOST)
 		{
+			/* The pair may already have been discarded (The object left the scene, a listener
+			 * disabled it, ...), in which case the stop events have already been queued */
+			const auto found = m_triggerEvents.find(key);
+
+			if (found == m_triggerEvents.end())
+				continue;
+
+			m_triggerEvents.erase(found);
+
 			if (triggerObject->IsTrigger())
-				triggerObject->TriggerStopEvent.Invoke(*otherObject);
+				QueueEvent(PendingEvent::EType::TRIGGER_STOP, *triggerObject, *otherObject);
 
 			if (otherObject->IsTrigger())
-				otherObject->TriggerStopEvent.Invoke(*triggerObject);
-
-			m_triggerEvents.erase(key);
+				QueueEvent(PendingEvent::EType::TRIGGER_STOP, *otherObject, *triggerObject);
 		}
 	}
 }
@@ -845,6 +1010,20 @@ physx::PxFilterFlags OvPhysics::Core::PhysicsEngine::SimulationFilterShader
 {
 	PX_UNUSED(p_constantBlock);
 	PX_UNUSED(p_constantBlockSize);
+
+	/*
+	* Character controllers handle their own collisions through PxControllerFilters (A scene
+	* query driven movement), and their shape exists in the scene for the queries only. Their
+	* pairs must never reach the simulation: a character does not activate triggers, and the
+	* dynamic bodies fall through it. The flag stored in the word2 of their filter data makes
+	* that explicit instead of relying on a shape without any filter data.
+	*/
+	if ((p_filterData0.word2 & Entities::CharacterController::kFilterFlag) != 0 ||
+		(p_filterData1.word2 & Entities::CharacterController::kFilterFlag) != 0)
+	{
+		p_pairFlags = physx::PxPairFlags();
+		return physx::PxFilterFlag::eSUPPRESS;
+	}
 
 	/*
 	* Collision layers. Every shape stores its layer as a single bit in word0 and the mask of

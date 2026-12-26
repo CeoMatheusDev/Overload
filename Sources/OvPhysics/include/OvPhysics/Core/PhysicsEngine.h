@@ -7,10 +7,12 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <PxFiltering.h>
@@ -141,6 +143,87 @@ namespace OvPhysics::Core
 
 		Entities::PhysicalObject* FindPhysicalObject(physx::PxActor* p_actor) const;
 
+		/**
+		* An event waiting to be dispatched (See QueueEvent and DispatchEvents)
+		*/
+		struct PendingEvent
+		{
+			enum class EType
+			{
+				/* Collision events (Without contact details) */
+				COLLISION_START,
+				COLLISION_STAY,
+				COLLISION_STOP,
+
+				/* Contact events (With the contact point, normal and impulse) */
+				CONTACT_START,
+				CONTACT_STAY,
+				CONTACT_STOP,
+
+				/* Trigger events */
+				TRIGGER_START,
+				TRIGGER_STAY,
+				TRIGGER_STOP
+			};
+
+			EType type = EType::COLLISION_START;
+			Entities::PhysicalObject* target = nullptr;
+			Entities::PhysicalObject* other = nullptr;
+			Entities::ContactInfo contact;
+		};
+
+		/**
+		* Queues an event that will be invoked by DispatchEvents, once the engine is done
+		* iterating its own containers. Queueing instead of invoking directly allows a listener
+		* to create, disable or destroy physical objects safely (Lua callbacks, "collect an
+		* item" style of logic, ...), since the state of the engine is never observed halfway
+		* through a mutation
+		* @param p_type
+		* @param p_target The physical object receiving the event
+		* @param p_other The other physical object involved
+		*/
+		void QueueEvent(PendingEvent::EType p_type, Entities::PhysicalObject& p_target, Entities::PhysicalObject& p_other);
+
+		/**
+		* Queues a contact event (Same as above, with the contact details)
+		* @param p_type
+		* @param p_target
+		* @param p_other
+		* @param p_contact
+		*/
+		void QueueEvent(PendingEvent::EType p_type, Entities::PhysicalObject& p_target, Entities::PhysicalObject& p_other, const Entities::ContactInfo& p_contact);
+
+		/**
+		* Queues the collision events (And their contact flavour) of a pair of physical objects
+		* @param p_type
+		* @param p_first
+		* @param p_second
+		* @param p_firstContact
+		* @param p_secondContact
+		*/
+		void QueueCollision(PendingEvent::EType p_type, Entities::PhysicalObject& p_first, Entities::PhysicalObject& p_second, const Entities::ContactInfo& p_firstContact, const Entities::ContactInfo& p_secondContact);
+
+		/**
+		* Invokes every pending event. The listeners are allowed to queue new events (Disabling
+		* or destroying an object reports its TriggerStop), which are handled by the same loop.
+		* Events targeting an object that does not exist anymore are discarded.
+		*/
+		void DispatchEvents();
+
+		/**
+		* Returns true if the given physical object is still known by the engine (The listeners
+		* are allowed to destroy physical objects, so a queued event may target an object that
+		* does not exist anymore when it is dispatched)
+		* @param p_object
+		*/
+		bool IsPhysicalObjectAlive(const Entities::PhysicalObject* p_object) const;
+
+		/**
+		* Returns the physical objects that are alive right now (The result is a copy, so that
+		* the listeners are free to create or destroy physical objects while it is iterated)
+		*/
+		std::vector<Entities::PhysicalObject*> GetAlivePhysicalObjects() const;
+
 		void TriggerStayEvents();
 
 		/**
@@ -200,7 +283,13 @@ namespace OvPhysics::Core
 		std::unordered_map<physx::PxActor*, Entities::PhysicalObject*> m_actorToPhysicalObject;
 		std::map<std::pair<std::uintptr_t, std::uintptr_t>, TriggerContact> m_triggerEvents;
 		std::vector<std::reference_wrapper<Entities::PhysicalObject>> m_physicalObjects;
+		std::unordered_set<const Entities::PhysicalObject*> m_alivePhysicalObjects;
 		std::uint32_t m_currentFrame = 0;
+
+		/* Events are dispatched out of the iterations of the engine, so that a listener can
+		 * safely mutate the physical world (See QueueEvent) */
+		std::deque<PendingEvent> m_pendingEvents;
+		bool m_dispatchingEvents = false;
 
 		/* Collision layers */
 		Settings::CollisionMatrix m_collisionMatrix;

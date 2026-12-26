@@ -67,6 +67,11 @@ namespace OvPhysics::Entities
 		*/
 		std::uint32_t GetTriangleCount() const;
 
+		/**
+		* Returns false: PhysX does not support trigger shapes made of a triangle mesh
+		*/
+		virtual bool SupportsTrigger() const override;
+
 	protected:
 		virtual void CreateShape() override;
 		virtual void UpdateShapeGeometry() override;

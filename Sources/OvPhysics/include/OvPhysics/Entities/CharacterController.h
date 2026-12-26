@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #include <OvMaths/FVector3.h>
 
@@ -114,6 +115,20 @@ namespace OvPhysics::Entities
 		void SetSpeed(float p_speed);
 		void SetLayer(std::uint32_t p_layer);
 
+		/**
+		* Bit set in the word2 of the filter data of the shape of a character controller.
+		* The simulation filter shader uses it to discard the pairs of the characters: they
+		* handle their own collisions through PxControllerFilters, so they never activate
+		* triggers, and the dynamic bodies pass through them.
+		*/
+		static constexpr std::uint32_t kFilterFlag = 1u << 0;
+
+		/**
+		* Reapplies the collision filter data of every character controller (Used when the
+		* collision matrix changes)
+		*/
+		static void RefilterControllers();
+
 		/* Internal */
 		static physx::PxScene* s_scene;
 		static physx::PxControllerManager* s_controllerManager;
@@ -123,6 +138,14 @@ namespace OvPhysics::Entities
 		bool CreateController();
 		void ReleaseController();
 		void RecreateController();
+
+		/**
+		* Defines the filter data of the shape of the controller (Collision layer + character
+		* flag), so that the shape is not a layer-less ghost for the scene queries
+		*/
+		void ApplyFilterData();
+
+		static std::vector<CharacterController*> s_controllers;
 
 	private:
 		Settings::CharacterControllerSettings m_settings;

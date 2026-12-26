@@ -20,6 +20,12 @@
 * 11. a physical object can own additional shapes (compound colliders), scaled with its transform
 * 12. collision events carry the contact point, normal and impulse
 * 13. overlapping triggers are detected by the engine (PhysX never pairs two trigger shapes)
+* 14. a trigger listener can create, disable or destroy physical objects without corrupting the
+*     engine state (the events are dispatched out of the iteration)
+* 15. a character controller is invisible to the simulation: it does not activate triggers and
+*     the dynamic bodies pass through it
+* 16. a triangle mesh cannot be a trigger (PhysX restriction), and asking for one does not
+*     remove the collisions of the mesh
 *
 * It is meant to be built and run by Tests/Physics/run.sh, which also builds the PhysX SDK.
 */
@@ -172,6 +178,144 @@ int main()
 
 		Check(stayCount == stayCountAtDisable, "disabling the visitor stops the ghost TriggerStay");
 		Check(stopCount == 1, "TriggerStop is not repeated");
+	}
+
+	/* ---------------------------------------------------------------- 4b. trigger re-entrancy */
+	std::cout << "\ntrigger re-entrancy\n";
+	{
+		/* Two overlapping triggers (Detected by the engine itself, see section 13) */
+		FTransform firstTransform(FVector3(40.0f, 0.0f, 0.0f));
+		Entities::PhysicalBox firstTrigger(firstTransform, FVector3(1.0f, 1.0f, 1.0f));
+		firstTrigger.SetMass(0.0f);
+		firstTrigger.SetTrigger(true);
+
+		FTransform secondTransform(FVector3(41.0f, 0.0f, 0.0f));
+		Entities::PhysicalBox secondTrigger(secondTransform, FVector3(1.0f, 1.0f, 1.0f));
+		secondTrigger.SetMass(0.0f);
+		secondTrigger.SetTrigger(true);
+
+		std::deque<FTransform> spawnedTransforms;
+		std::deque<Entities::PhysicalBox> spawnedObjects;
+
+		int firstStarts = 0, firstStays = 0, secondStops = 0;
+		bool mutated = false;
+
+		secondTrigger.TriggerStopEvent += [&secondStops](Entities::PhysicalObject&) { ++secondStops; };
+		firstTrigger.TriggerStayEvent += [&firstStays](Entities::PhysicalObject&) { ++firstStays; };
+
+		firstTrigger.TriggerStartEvent += [&](Entities::PhysicalObject&)
+		{
+			++firstStarts;
+
+			if (!mutated)
+			{
+				mutated = true;
+
+				/* Creating a physical object reallocates the list the engine is iterating */
+				spawnedTransforms.emplace_back(FVector3(45.0f, 5.0f, 0.0f));
+				spawnedObjects.emplace_back(spawnedTransforms.back(), FVector3(0.2f, 0.2f, 0.2f));
+
+				/* Disabling an object erases the trigger pairs while they are being reported */
+				secondTrigger.SetEnabled(false);
+			}
+		};
+
+		for (int i = 0; i < 5; ++i)
+			engine.Update(kStep);
+
+		Check(firstStarts == 1, "a trigger listener is invoked once even when it mutates the scene");
+		Check(mutated && !secondTrigger.IsEnabled(), "a trigger listener can disable another physical object");
+		Check(secondStops == 1, "disabling a trigger from a listener sends a single TriggerStop");
+		Check(spawnedObjects.size() == 1, "a trigger listener can create a physical object");
+
+		const int staysAfterMutation = firstStays;
+
+		for (int i = 0; i < 5; ++i)
+			engine.Update(kStep);
+
+		Check(firstStays == staysAfterMutation, "no ghost TriggerStay survives a trigger listener mutation");
+
+		/* A trigger listener collecting an item (The trigger disables the object it overlaps) */
+		FTransform collectorTransform(FVector3(50.0f, 0.0f, 0.0f));
+		Entities::PhysicalBox collector(collectorTransform, FVector3(1.0f, 1.0f, 1.0f));
+		collector.SetMass(0.0f);
+		collector.SetTrigger(true);
+
+		FTransform itemTransform(FVector3(50.0f, 0.0f, 0.0f));
+		Entities::PhysicalBox item(itemTransform, FVector3(0.2f, 0.2f, 0.2f));
+
+		int collectorStarts = 0, collectorStays = 0, collectorStops = 0;
+		bool collected = false;
+
+		collector.TriggerStartEvent += [&](Entities::PhysicalObject& p_other)
+		{
+			++collectorStarts;
+
+			if (!collected)
+			{
+				collected = true;
+				p_other.SetEnabled(false); // The item is collected, the pair is erased while reported
+			}
+		};
+		collector.TriggerStayEvent += [&collectorStays](Entities::PhysicalObject&) { ++collectorStays; };
+		collector.TriggerStopEvent += [&collectorStops](Entities::PhysicalObject&) { ++collectorStops; };
+
+		for (int i = 0; i < 5; ++i)
+			engine.Update(kStep);
+
+		std::cout << "  collector starts=" << collectorStarts << " stays=" << collectorStays << " stops=" << collectorStops << "\n";
+
+		Check(collectorStarts == 1, "a trigger listener is invoked once when it disables the object it overlaps");
+		Check(collected && !item.IsEnabled(), "a trigger listener can disable the object it overlaps");
+		Check(collectorStops == 1, "collecting an item inside TriggerStart reports TriggerStop");
+		Check(collectorStays <= 1, "a collected item does not send TriggerStay anymore");
+
+		const int staysAfterCollection = collectorStays;
+
+		for (int i = 0; i < 5; ++i)
+			engine.Update(kStep);
+
+		Check(collectorStays == staysAfterCollection, "a collected item does not revive its TriggerStay");
+
+		/* A trigger listener destroying another physical object */
+		std::deque<FTransform> doomedTransforms;
+		std::deque<Entities::PhysicalBox> doomedObjects;
+
+		doomedTransforms.emplace_back(FVector3(60.0f, 20.0f, 0.0f));
+		doomedObjects.emplace_back(doomedTransforms.back(), FVector3(0.2f, 0.2f, 0.2f));
+
+		FTransform destroyerTransform(FVector3(70.0f, 0.0f, 0.0f));
+		Entities::PhysicalBox destroyer(destroyerTransform, FVector3(1.0f, 1.0f, 1.0f));
+		destroyer.SetMass(0.0f);
+		destroyer.SetTrigger(true);
+
+		FTransform destroyerVisitorTransform(FVector3(70.0f, 0.0f, 0.0f));
+		Entities::PhysicalBox destroyerVisitor(destroyerVisitorTransform, FVector3(0.2f, 0.2f, 0.2f));
+
+		int destroyerStarts = 0, destroyerStops = 0;
+		bool destroyed = false;
+
+		destroyer.TriggerStartEvent += [&](Entities::PhysicalObject&)
+		{
+			++destroyerStarts;
+
+			if (!destroyed)
+			{
+				destroyed = true;
+				doomedObjects.clear(); // Destroys a physical object from a listener
+			}
+		};
+		destroyer.TriggerStopEvent += [&destroyerStops](Entities::PhysicalObject&) { ++destroyerStops; };
+
+		for (int i = 0; i < 5; ++i)
+			engine.Update(kStep);
+
+		Check(destroyerStarts == 1, "a trigger listener is invoked once when it destroys another object");
+		Check(destroyed, "a trigger listener can destroy a physical object");
+
+		/* The bookkeeping still works after the destruction */
+		destroyerVisitor.SetEnabled(false);
+		Check(destroyerStops == 1, "destroying a physical object from a listener keeps the trigger bookkeeping intact");
 	}
 
 	/* ---------------------------------------------------------------- 2. fixed step */
@@ -542,6 +686,48 @@ int main()
 
 		controller.SetEnabled(true);
 		Check(controller.IsEnabled(), "the character controller can be enabled back");
+
+		/* A character only moves through the scene queries: it must stay invisible to the
+		 * simulation (No trigger events, and no interaction with the dynamic bodies) */
+		FTransform ghostFloorTransform(FVector3(area + 30.0f, 0.0f, 0.0f));
+		Entities::PhysicalBox ghostFloor(ghostFloorTransform, FVector3(5.0f, 0.1f, 5.0f));
+		ghostFloor.SetMass(0.0f);
+
+		Entities::CharacterController ghostController(settings);
+		ghostController.SetPosition({ area + 30.0f, 3.0f, 0.0f });
+
+		/* The character stands in a trigger volume */
+		FTransform characterTriggerTransform(FVector3(area + 30.0f, 3.0f, 0.0f));
+		Entities::PhysicalBox characterTrigger(characterTriggerTransform, FVector3(2.0f, 2.0f, 2.0f));
+		characterTrigger.SetMass(0.0f);
+		characterTrigger.SetTrigger(true);
+
+		int characterTriggerStarts = 0;
+		characterTrigger.TriggerStartEvent += [&characterTriggerStarts](Entities::PhysicalObject&) { ++characterTriggerStarts; };
+
+		for (int i = 0; i < 240; ++i)
+		{
+			ghostController.Move({ 0.0f, 0.0f, 0.0f }, kStep);
+			engine.Update(kStep);
+		}
+
+		Check(ghostController.IsGrounded(), "a character standing still is grounded");
+		Check(characterTriggerStarts == 0, "a character controller does not activate triggers");
+
+		/* A body dropped on the character passes through it and reaches the floor */
+		FTransform droppedTransform(FVector3(area + 30.0f, 8.0f, 0.0f));
+		Entities::PhysicalBox dropped(droppedTransform, FVector3(0.2f, 0.2f, 0.2f));
+
+		for (int i = 0; i < 240; ++i)
+		{
+			ghostController.Move({ 0.0f, 0.0f, 0.0f }, kStep);
+			engine.Update(kStep);
+		}
+
+		const float droppedY = dropped.GetTransform().GetWorldPosition().y;
+		std::cout << "  dynamic body dropped on a character y=" << droppedY << "\n";
+
+		Check(droppedY > 0.2f && droppedY < 0.5f, "dynamic bodies fall through the character controller and reach the floor");
 	}
 
 	/* ---------------------------------------------------------------- 10. joints */
@@ -957,6 +1143,53 @@ int main()
 			engine.Update(kStep);
 
 		Check(fourthStarts == 1, "two triggers on layers that collide are detected");
+	}
+
+	/* ---------------------------------------------------------------- 16. mesh trigger */
+	std::cout << "\nmesh triggers\n";
+	{
+		const std::vector<FVector3> vertices{
+			{ -2.0f, 0.0f, -2.0f },
+			{  2.0f, 0.0f, -2.0f },
+			{  2.0f, 0.0f,  2.0f },
+			{ -2.0f, 0.0f,  2.0f }
+		};
+
+		const std::vector<std::uint32_t> indices{ 0, 2, 1, 0, 3, 2 };
+
+		FTransform meshTransform(FVector3(2200.0f, 0.0f, 0.0f));
+		Entities::PhysicalMesh mesh(meshTransform, vertices, indices);
+
+		/* PhysX does not support triangle meshes as trigger shapes: the request is ignored
+		 * instead of leaving the shape with neither the trigger nor the simulation flag */
+		Check(mesh.SupportsTrigger() == false, "a triangle mesh does not support the trigger flag");
+
+		mesh.SetTrigger(true);
+		Check(!mesh.IsTrigger(), "asking a triangle mesh to become a trigger is ignored");
+
+		FTransform boxTransform(FVector3(2200.0f, 3.0f, 0.0f));
+		Entities::PhysicalBox box(boxTransform, FVector3(0.2f, 0.2f, 0.2f));
+
+		for (int i = 0; i < 240; ++i)
+			engine.Update(kStep);
+
+		const float restingY = box.GetTransform().GetWorldPosition().y;
+		std::cout << "  resting y on the rejected trigger mesh=" << restingY << "\n";
+		Check(restingY > 0.15f && restingY < 0.3f, "a triangle mesh keeps colliding after a trigger request");
+
+		/* Convex hulls, on the other hand, are supported */
+		const std::vector<FVector3> hullVertices{
+			{ -0.5f, -0.5f, -0.5f }, { 0.5f, -0.5f, -0.5f },
+			{ 0.5f,  0.5f, -0.5f }, { -0.5f,  0.5f, -0.5f },
+			{ -0.5f, -0.5f,  0.5f }, { 0.5f, -0.5f,  0.5f },
+			{ 0.5f,  0.5f,  0.5f }, { -0.5f,  0.5f,  0.5f }
+		};
+
+		FTransform convexTransform(FVector3(2300.0f, 0.0f, 0.0f));
+		Entities::PhysicalConvex convex(convexTransform, hullVertices);
+
+		convex.SetTrigger(true);
+		Check(convex.IsTrigger(), "a convex hull can be a trigger");
 	}
 
 	std::cout << "\n" << (g_failures == 0 ? "all checks passed" : std::to_string(g_failures) + " check(s) failed") << "\n";
