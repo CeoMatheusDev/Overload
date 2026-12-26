@@ -178,6 +178,11 @@ namespace OvCore::ECS::Components
 		void SetLayer(std::uint32_t p_layer);
 
 		/**
+		* Returns the underlying physics object (Used by the joints and the colliders)
+		*/
+		OvPhysics::Entities::PhysicalObject& GetPhysicsObject() const;
+
+		/**
 		* Serialize the component
 		* @param p_doc
 		* @param p_node

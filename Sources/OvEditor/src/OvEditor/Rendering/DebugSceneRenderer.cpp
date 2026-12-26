@@ -7,6 +7,8 @@
 #include <OvCore/ECS/Components/CCamera.h>
 #include <OvCore/ECS/Components/CDirectionalLight.h>
 #include <OvCore/ECS/Components/CMaterialRenderer.h>
+#include <OvCore/ECS/Components/CCharacterController.h>
+#include <OvCore/ECS/Components/CJoint.h>
 #include <OvCore/ECS/Components/CPhysicalBox.h>
 #include <OvCore/ECS/Components/CPhysicalConvex.h>
 #include <OvCore/ECS/Components/CPhysicalMesh.h>
@@ -396,9 +398,16 @@ protected:
 			}
 
 			/* Render the actor collider */
-			if (p_actor.GetComponent<OvCore::ECS::Components::CPhysicalObject>())
+			if (p_actor.GetComponent<OvCore::ECS::Components::CPhysicalObject>() ||
+				p_actor.GetComponent<OvCore::ECS::Components::CCharacterController>())
 			{
 				DrawActorCollider(p_actor);
+			}
+
+			/* Render the actor joints */
+			if (auto jointComponent = p_actor.GetComponent<OvCore::ECS::Components::CJoint>(); jointComponent)
+			{
+				DrawActorJoint(*jointComponent);
 			}
 
 			/* Render the actor ambient light */
@@ -657,6 +666,21 @@ protected:
 		if (auto convexColliderComponent = p_actor.GetComponent<OvCore::ECS::Components::CPhysicalConvex>(); convexColliderComponent)
 			DrawMeshColliderWireframe(*convexColliderComponent, p_actor);
 
+		/* Draw the character controller if any (At the position of the controller) */
+		if (auto characterController = p_actor.GetComponent<OvCore::ECS::Components::CCharacterController>(); characterController)
+		{
+			m_debugShapeFeature.DrawCapsule(
+				pso,
+				characterController->GetPosition(),
+				p_actor.transform.GetWorldRotation(),
+				characterController->GetRadius(),
+				characterController->GetHeight(),
+				OvMaths::FVector3{ 0.f, 1.f, 1.f },
+				1.0f,
+				false
+			);
+		}
+
 		/* Draw the capsule collider if any */
 		if (auto capsuleColliderComponent = p_actor.GetComponent<OvCore::ECS::Components::CPhysicalCapsule>(); capsuleColliderComponent)
 		{
@@ -674,6 +698,24 @@ protected:
 				1.0f,
 				false
 			);
+		}
+	}
+
+	void DrawActorJoint(OvCore::ECS::Components::CJoint& p_joint)
+	{
+		auto pso = m_renderer.CreatePipelineState();
+		pso.depthTest = false;
+
+		const OvMaths::FVector3 anchor = p_joint.GetWorldAnchor();
+		const OvMaths::FVector3 connectedAnchor = p_joint.GetConnectedWorldAnchor();
+		const OvMaths::FVector3 color{ 1.f, 0.5f, 0.f };
+
+		m_debugShapeFeature.DrawSphere(pso, anchor, OvMaths::FQuaternion::Identity, 0.15f, color, 1.0f, false);
+
+		if (p_joint.IsConnected())
+		{
+			m_debugShapeFeature.DrawLine(pso, anchor, connectedAnchor, color, 1.0f, false);
+			m_debugShapeFeature.DrawSphere(pso, connectedAnchor, OvMaths::FQuaternion::Identity, 0.15f, color, 1.0f, false);
 		}
 	}
 

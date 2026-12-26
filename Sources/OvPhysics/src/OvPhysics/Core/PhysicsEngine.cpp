@@ -9,12 +9,14 @@
 #include <utility>
 
 #include <PxPhysicsAPI.h>
+#include <characterkinematic/PxControllerManager.h>
 #include <extensions/PxDefaultAllocator.h>
 #include <extensions/PxDefaultCpuDispatcher.h>
 #include <extensions/PxDefaultErrorCallback.h>
 
 #include <OvDebug/Logger.h>
 #include <OvPhysics/Core/PhysicsEngine.h>
+#include <OvPhysics/Entities/CharacterController.h>
 #include <OvPhysics/Entities/PhysicalObject.h>
 #include <OvPhysics/Tools/Conversion.h>
 
@@ -100,9 +102,19 @@ OvPhysics::Core::PhysicsEngine::PhysicsEngine(const Settings::PhysicsSettings & 
 		return;
 	}
 
+	/* The character controllers (PhysX CCT) are created through a controller manager owned by the scene */
+	m_controllerManager = ::PxCreateControllerManager(*m_scene);
+
+	if (!m_controllerManager)
+		OVLOG_ERROR("Failed to create the PhysX controller manager");
+
 	PhysicalObject::s_physics = m_physics;
 	PhysicalObject::s_tolerancesScale = tolerancesScale;
 	PhysicalObject::s_collisionMatrix = m_collisionMatrix;
+
+	Entities::CharacterController::s_scene = m_scene;
+	Entities::CharacterController::s_controllerManager = m_controllerManager;
+	Entities::CharacterController::s_collisionMatrix = m_collisionMatrix;
 
 	ListenToPhysicalObjects();
 }
@@ -111,6 +123,17 @@ OvPhysics::Core::PhysicsEngine::~PhysicsEngine()
 {
 	PhysicalObject::s_physics = nullptr;
 	PhysicalObject::s_collisionMatrix = Settings::CollisionMatrix{};
+
+	Entities::CharacterController::s_scene = nullptr;
+	Entities::CharacterController::s_controllerManager = nullptr;
+	Entities::CharacterController::s_collisionMatrix = Settings::CollisionMatrix{};
+
+	/* The controller manager has to be released before the scene it belongs to */
+	if (m_controllerManager)
+	{
+		m_controllerManager->release();
+		m_controllerManager = nullptr;
+	}
 
 	if (m_scene)
 	{
@@ -306,6 +329,7 @@ void OvPhysics::Core::PhysicsEngine::RefilterPhysicalObjects()
 {
 	/* Objects read the matrix through PhysicalObject::s_collisionMatrix */
 	PhysicalObject::s_collisionMatrix = m_collisionMatrix;
+	Entities::CharacterController::s_collisionMatrix = m_collisionMatrix;
 
 	for (auto& physicalObject : m_physicalObjects)
 	{

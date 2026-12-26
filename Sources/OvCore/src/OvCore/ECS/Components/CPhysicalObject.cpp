@@ -185,6 +185,11 @@ void OvCore::ECS::Components::CPhysicalObject::OnDeserialize(tinyxml2::XMLDocume
 	SetLayer(static_cast<std::uint32_t>(layer));
 }
 
+OvPhysics::Entities::PhysicalObject& OvCore::ECS::Components::CPhysicalObject::GetPhysicsObject() const
+{
+	return *m_physicalObject;
+}
+
 void OvCore::ECS::Components::CPhysicalObject::OnInspector(OvUI::Internal::WidgetContainer & p_root)
 {
 	Helpers::GUIDrawer::DrawBoolean(p_root, "Trigger", std::bind(&CPhysicalObject::IsTrigger, this), std::bind(&CPhysicalObject::SetTrigger, this, std::placeholders::_1));

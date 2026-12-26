@@ -25,6 +25,7 @@ namespace physx
 	class PxFoundation;
 	class PxPhysics;
 	class PxScene;
+	class PxControllerManager;
 	class PxDefaultCpuDispatcher;
 	class PxRigidActor;
 	class PxDefaultAllocator;
@@ -165,6 +166,7 @@ namespace OvPhysics::Core
 		physx::PxFoundation*		m_foundation = nullptr;
 		physx::PxPhysics*			m_physics = nullptr;
 		physx::PxScene*				m_scene = nullptr;
+		physx::PxControllerManager*	m_controllerManager = nullptr;
 		physx::PxDefaultCpuDispatcher*	m_dispatcher = nullptr;
 		physx::PxDefaultAllocator*	m_allocator = nullptr;
 		physx::PxDefaultErrorCallback* m_errorCallback = nullptr;

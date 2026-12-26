@@ -8,6 +8,7 @@
 
 #include <any>
 #include <cstdint>
+#include <vector>
 
 #include <OvMaths/FTransform.h>
 #include <OvTools/Eventing/Event.h>
@@ -29,6 +30,8 @@ namespace physx
 
 namespace OvPhysics::Entities
 {
+	class Joint;
+
 	/**
 	* Base class for any entity that is physical
 	*/
@@ -288,6 +291,16 @@ namespace OvPhysics::Entities
 		Settings::BodySettings DestroyBody();
 
 		/**
+		* Returns the PhysX actor of this physical object (nullptr if it has none)
+		*/
+		physx::PxRigidActor* GetActor() const;
+
+		/**
+		* Returns the tolerances scale used by the physics SDK (Needed by the cooking and the joints)
+		*/
+		static const physx::PxTolerancesScale& GetTolerancesScale();
+
+		/**
 		* Applies the collision layer of the physical object (and the collision matrix) to its shape
 		*/
 		void ApplyCollisionFilter();
@@ -302,6 +315,11 @@ namespace OvPhysics::Entities
 
 		/* Needed by the physics engine */
 		physx::PxRigidDynamic&	GetBody();
+
+		/* Joints are notified when the body is destroyed so that they do not keep a stale handle */
+		friend class Joint;
+		void RegisterJoint(Joint& p_joint);
+		void UnregisterJoint(Joint& p_joint);
 		void					UpdatePhysicsTransform();
 		void					UpdateFTransform();
 
@@ -342,6 +360,8 @@ namespace OvPhysics::Entities
 		static OvTools::Eventing::Event<physx::PxRigidActor&>	UnconsiderEvent;
 
 	protected:
+		std::vector<Joint*>			m_joints;
+
 		OvMaths::FVector3			m_scale = OvMaths::FVector3::One;
 
 		/* PhysX relatives */
