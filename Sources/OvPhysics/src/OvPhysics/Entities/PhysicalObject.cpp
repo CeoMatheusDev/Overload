@@ -37,6 +37,10 @@ OvPhysics::Entities::PhysicalObject::PhysicalObject(OvMaths::FTransform& p_trans
 
 OvPhysics::Entities::PhysicalObject::~PhysicalObject()
 {
+	/* Lets the physics engine know that the object is being destroyed, and that its listeners
+	 * cannot be safely invoked anymore (see PhysicsEngine::Unconsider) */
+	m_destroying = true;
+
 	DestroyBody();
 	PhysicalObject::DestroyedEvent.Invoke(*this);
 
@@ -318,9 +322,20 @@ void OvPhysics::Entities::PhysicalObject::UpdateFTransform()
 {
 	if (m_actor && !m_kinematic)
 	{
+		/* PhysX works with world transforms, so the result is written back the same way. Writing
+		 * it as a local transform would shift any physical object that has a parent. */
 		const physx::PxTransform& result = m_actor->getGlobalPose();
-		m_transform->SetLocalPosition(Conversion::ToOvVector3(result.p));
-		m_transform->SetLocalRotation(Conversion::ToOvQuaternion(result.q));
+
+		if (m_transform->HasParent())
+		{
+			m_transform->SetWorldPosition(Conversion::ToOvVector3(result.p));
+			m_transform->SetWorldRotation(Conversion::ToOvQuaternion(result.q));
+		}
+		else
+		{
+			m_transform->SetLocalPosition(Conversion::ToOvVector3(result.p));
+			m_transform->SetLocalRotation(Conversion::ToOvQuaternion(result.q));
+		}
 
 		ApplyVelocityFactors();
 	}
@@ -426,6 +441,13 @@ void OvPhysics::Entities::PhysicalObject::CreateBody(const Settings::BodySetting
 	m_material->setFrictionCombineMode(physx::PxCombineMode::eAVERAGE);
 	m_material->setRestitutionCombineMode(physx::PxCombineMode::eAVERAGE);
 
+	/* The shapes are created from the size of the object, and then scaled using the scale of
+	 * the transform. Keeping the current scale here makes sure that recreating a body (mass,
+	 * kinematic, ...) does not reset the shape to its unscaled geometry */
+	const OvMaths::FVector3 worldScale = m_transform->GetWorldScale();
+	m_scale = { std::abs(worldScale.x), std::abs(worldScale.y), std::abs(worldScale.z) };
+	m_previousScale = worldScale;
+
 	CreateShape();
 
 	if (!m_shape)
@@ -435,6 +457,8 @@ void OvPhysics::Entities::PhysicalObject::CreateBody(const Settings::BodySetting
 		m_material = nullptr;
 		return;
 	}
+
+	UpdateShapeGeometry();
 
 	const physx::PxTransform pose = Conversion::ToPxTransform(*m_transform);
 

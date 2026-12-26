@@ -299,6 +299,7 @@ namespace OvPhysics::Entities
 		bool						m_trigger = false;
 		bool						m_enabled = true;
 		bool						m_considered = false;
+		bool						m_destroying = false;
 		ECollisionDetectionMode		m_collisionMode = ECollisionDetectionMode::DISCRETE;
 		EActivationState			m_activationState = EActivationState::ALWAYS_ACTIVE;
 		OvMaths::FVector3			m_linearFactor = OvMaths::FVector3::One;

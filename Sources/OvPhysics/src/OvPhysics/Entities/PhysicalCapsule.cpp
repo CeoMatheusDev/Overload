@@ -66,6 +66,16 @@ void OvPhysics::Entities::PhysicalCapsule::RecreateCollisionShape(float p_radius
 void OvPhysics::Entities::PhysicalCapsule::CreateShape()
 {
 	m_shape = s_physics->createShape(physx::PxCapsuleGeometry(m_radius, m_height * 0.5f), *m_material, true);
+
+	if (m_shape)
+	{
+		/*
+		* A PxCapsuleGeometry is aligned along the X axis, while the capsules of the engine are
+		* aligned along the Y axis (just like the ones rendered by the debug shape renderer and
+		* Bullet's btCapsuleShape). A +90 degrees rotation around Z turns the shape back to Y.
+		*/
+		m_shape->setLocalPose(physx::PxTransform(physx::PxQuat(physx::PxHalfPi, physx::PxVec3(0.0f, 0.0f, 1.0f))));
+	}
 }
 
 void OvPhysics::Entities::PhysicalCapsule::UpdateShapeGeometry()

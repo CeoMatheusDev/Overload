@@ -23,10 +23,43 @@ using namespace OvPhysics::Tools;
 
 namespace
 {
-	constexpr physx::PxU32 kMaxRaycastHits = 16;
+	/*
+	* PhysX reports raycast hits as they are found, which means that they are neither ordered
+	* along the ray nor limited to a reasonable amount. This callback collects every hit so
+	* that the engine can sort them by distance instead of relying on a fixed size buffer
+	* (PxRaycastBuffer), which used to silently drop the hits beyond its capacity.
+	*/
+	class RaycastCollector final : public physx::PxRaycastCallback
+	{
+	public:
+		explicit RaycastCollector(std::vector<physx::PxRaycastHit>& p_hits) :
+			physx::PxRaycastCallback(m_batch, kBatchSize),
+			m_hits(p_hits)
+		{
+		}
+
+		/*
+		* Involved whenever a batch of touching hits is ready. PhysX only reports touching hits
+		* (instead of a single blocking one) when the callback exposes a non-empty touch buffer,
+		* which is why the callback keeps its own batch.
+		*/
+		physx::PxAgain processTouches(const physx::PxRaycastHit* p_buffer, physx::PxU32 p_nbHits) override
+		{
+			m_hits.insert(m_hits.end(), p_buffer, p_buffer + p_nbHits);
+			return true;
+		}
+
+	private:
+		static constexpr physx::PxU32 kBatchSize = 32;
+
+		physx::PxRaycastHit m_batch[kBatchSize];
+		std::vector<physx::PxRaycastHit>& m_hits;
+	};
 }
 
-OvPhysics::Core::PhysicsEngine::PhysicsEngine(const Settings::PhysicsSettings & p_settings)
+OvPhysics::Core::PhysicsEngine::PhysicsEngine(const Settings::PhysicsSettings & p_settings) :
+	m_fixedTimeStep(p_settings.fixedTimeStep > 0.0f ? p_settings.fixedTimeStep : (1.0f / 60.0f)),
+	m_maxSubSteps(std::max<std::uint32_t>(p_settings.maxSubSteps, 1))
 {
 	m_allocator = new physx::PxDefaultAllocator();
 	m_errorCallback = new physx::PxDefaultErrorCallback();
@@ -115,24 +148,48 @@ void OvPhysics::Core::PhysicsEngine::PostUpdate()
 	TriggerStayEvents();
 }
 
-bool OvPhysics::Core::PhysicsEngine::Update(float p_deltaTime)
+std::uint32_t OvPhysics::Core::PhysicsEngine::Update(float p_deltaTime)
 {
 	if (!m_scene || p_deltaTime <= 0.0f)
-		return false;
+		return 0;
 
-	PreUpdate();
+	/*
+	* The frame time is accumulated and consumed with fixed steps, like Bullet's
+	* stepSimulation(dt, 10) used to do. Feeding PhysX with the frame time directly would make
+	* the simulation depend on the frame rate, and therefore break the "fixed" update contract.
+	*/
+	m_accumulator += p_deltaTime;
 
-	++m_currentFrame;
+	std::uint32_t stepCount = 0;
 
-	m_scene->simulate(p_deltaTime);
-
-	if (m_scene->fetchResults(true))
+	while (m_accumulator >= m_fixedTimeStep && stepCount < m_maxSubSteps)
 	{
+		PreUpdate();
+
+		++m_currentFrame;
+
+		m_scene->simulate(m_fixedTimeStep);
+
+		if (!m_scene->fetchResults(true))
+			break;
+
 		PostUpdate();
-		return true;
+
+		m_accumulator -= m_fixedTimeStep;
+		++stepCount;
 	}
 
-	return false;
+	/* The simulation cannot keep up with the frame rate: drop the remaining time instead of
+	 * simulating more and more steps every frame (spiral of death) */
+	if (stepCount == m_maxSubSteps)
+		m_accumulator = 0.0f;
+
+	return stepCount;
+}
+
+float OvPhysics::Core::PhysicsEngine::GetFixedTimeStep() const
+{
+	return m_fixedTimeStep;
 }
 
 std::optional<RaycastHit> OvPhysics::Core::PhysicsEngine::Raycast(OvMaths::FVector3 p_origin, OvMaths::FVector3 p_direction, float p_distance)
@@ -140,7 +197,7 @@ std::optional<RaycastHit> OvPhysics::Core::PhysicsEngine::Raycast(OvMaths::FVect
 	if (!m_scene)
 		return {};
 
-	physx::PxVec3 origin = Conversion::ToPxVector3(p_origin);
+	const physx::PxVec3 origin = Conversion::ToPxVector3(p_origin);
 	physx::PxVec3 direction = Conversion::ToPxVector3(p_direction);
 
 	const float directionLength = direction.magnitude();
@@ -150,32 +207,47 @@ std::optional<RaycastHit> OvPhysics::Core::PhysicsEngine::Raycast(OvMaths::FVect
 
 	direction /= directionLength;
 
-	physx::PxRaycastHit hits[kMaxRaycastHits];
-	physx::PxRaycastBuffer raycastBuffer(hits, kMaxRaycastHits);
+	std::vector<physx::PxRaycastHit> hits;
+	RaycastCollector collector(hits);
 
 	m_scene->raycast
 	(
 		origin,
 		direction,
 		p_distance * directionLength,
-		raycastBuffer,
+		collector,
 		physx::PxHitFlag::eDEFAULT,
 		physx::PxQueryFilterData()
 	);
 
-	if (!raycastBuffer.hasAnyHits())
+	if (hits.empty())
 		return {};
+
+	/* PhysX does not guarantee any particular order, so the closest hit has to be searched */
+	std::sort(hits.begin(), hits.end(), [](const physx::PxRaycastHit& p_left, const physx::PxRaycastHit& p_right)
+	{
+		return p_left.distance < p_right.distance;
+	});
 
 	RaycastHit resultHit;
 
-	const physx::PxRaycastHit& firstHit = raycastBuffer.getAnyHit(0);
-	resultHit.FirstResultObject = FindPhysicalObject(firstHit.actor);
-
-	for (physx::PxU32 i = 0; i < raycastBuffer.getNbAnyHits(); ++i)
+	for (const physx::PxRaycastHit& hit : hits)
 	{
-		if (PhysicalObject* object = FindPhysicalObject(raycastBuffer.getAnyHit(i).actor))
+		PhysicalObject* object = FindPhysicalObject(hit.actor);
+
+		if (!object)
+			continue;
+
+		if (!resultHit.FirstResultObject)
+			resultHit.FirstResultObject = object;
+
+		/* A single physical object can be hit multiple times (once per shape) */
+		if (std::find(resultHit.ResultObjects.begin(), resultHit.ResultObjects.end(), object) == resultHit.ResultObjects.end())
 			resultHit.ResultObjects.push_back(object);
 	}
+
+	if (!resultHit.FirstResultObject)
+		return {};
 
 	return resultHit;
 }
@@ -217,15 +289,8 @@ void OvPhysics::Core::PhysicsEngine::Unconsider(PhysicalObject& p_toUnconsider)
 			m_physicalObjects.erase(found);
 	}
 
-	{
-		for (auto it = m_triggerEvents.begin(); it != m_triggerEvents.end();)
-		{
-			if (it->second.first == std::addressof(p_toUnconsider) || it->second.second == std::addressof(p_toUnconsider))
-				it = m_triggerEvents.erase(it);
-			else
-				++it;
-		}
-	}
+	/* The object is being destroyed, its listeners cannot be safely invoked anymore */
+	ClearTriggerContacts(p_toUnconsider, false);
 }
 
 void OvPhysics::Core::PhysicsEngine::Consider(physx::PxRigidActor& p_toConsider)
@@ -241,10 +306,55 @@ void OvPhysics::Core::PhysicsEngine::Consider(physx::PxRigidActor& p_toConsider)
 
 void OvPhysics::Core::PhysicsEngine::Unconsider(physx::PxRigidActor& p_toUnconsider)
 {
+	PhysicalObject* object = FindPhysicalObject(&p_toUnconsider);
+
 	if (m_scene)
 		m_scene->removeActor(p_toUnconsider);
 
 	m_actorToPhysicalObject.erase(static_cast<physx::PxActor*>(&p_toUnconsider));
+
+	/*
+	* The actor just left the scene (disabled, recreated, or destroyed), so PhysX will not
+	* report the trigger pairs it is part of anymore. Those pairs have to be discarded here,
+	* otherwise TriggerStay would keep being invoked every frame and TriggerStop would never
+	* be sent. Listeners are only notified when the object survives the removal.
+	*/
+	if (object)
+		ClearTriggerContacts(*object, !object->m_destroying);
+}
+
+void OvPhysics::Core::PhysicsEngine::ClearTriggerContacts(PhysicalObject& p_object, bool p_notify)
+{
+	/* The pairs are removed first, so that the event listeners always observe a clean state */
+	std::vector<std::pair<PhysicalObject*, PhysicalObject*>> stoppedContacts;
+
+	for (auto it = m_triggerEvents.begin(); it != m_triggerEvents.end();)
+	{
+		TriggerContact& contact = it->second;
+
+		if (contact.first == std::addressof(p_object) || contact.second == std::addressof(p_object))
+		{
+			PhysicalObject* other = contact.first == std::addressof(p_object) ? contact.second : contact.first;
+
+			if (p_notify && other)
+				stoppedContacts.emplace_back(std::addressof(p_object), other);
+
+			it = m_triggerEvents.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+
+	for (const auto& [first, second] : stoppedContacts)
+	{
+		if (first->IsTrigger())
+			first->TriggerStopEvent.Invoke(*second);
+
+		if (second->IsTrigger())
+			second->TriggerStopEvent.Invoke(*first);
+	}
 }
 
 PhysicalObject* OvPhysics::Core::PhysicsEngine::FindPhysicalObject(physx::PxActor* p_actor) const

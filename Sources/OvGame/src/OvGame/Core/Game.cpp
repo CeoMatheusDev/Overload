@@ -132,8 +132,13 @@ void OvGame::Core::Game::Update(float p_deltaTime)
 			ZoneScopedN("Physics Update");
 			#endif
 
-			if (m_context.physicsEngine->Update(p_deltaTime))
-				currentScene->FixedUpdate(p_deltaTime);
+			const auto simulationStepCount = m_context.physicsEngine->Update(p_deltaTime);
+			const float fixedDeltaTime = m_context.physicsEngine->GetFixedTimeStep();
+
+			/* The physics simulated as many fixed steps as the frame time required, so must the
+			 * fixed update: every call is given the fixed time step instead of the frame time */
+			for (auto remainingSteps = simulationStepCount; remainingSteps > 0; --remainingSteps)
+				currentScene->FixedUpdate(fixedDeltaTime);
 		}
 
 		{

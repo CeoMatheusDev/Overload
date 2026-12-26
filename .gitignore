@@ -21,3 +21,4 @@ imgui.ini
 
 # Headless core systems test output
 Tests/CoreSystems/build/
+Tests/Physics/build/
