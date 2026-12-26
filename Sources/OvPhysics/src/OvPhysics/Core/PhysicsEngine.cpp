@@ -59,6 +59,46 @@ namespace
 	};
 
 	/*
+	* A character controller is not simulated (See CharacterController::kFilterFlag), so the
+	* engine looks for the triggers it overlaps itself. Only the trigger shapes sharing a
+	* collision layer with the character are kept: the collision matrix applies to the
+	* characters exactly like it does for the physical objects.
+	*/
+	class CharacterOverlapFilter final : public physx::PxQueryFilterCallback
+	{
+	public:
+		explicit CharacterOverlapFilter(const physx::PxRigidActor& p_characterActor) :
+			m_characterActor(p_characterActor)
+		{
+		}
+
+		physx::PxQueryHitType::Enum preFilter(const physx::PxFilterData& p_filterData, const physx::PxShape* p_shape, const physx::PxRigidActor* p_actor, physx::PxHitFlags&) override
+		{
+			if (!p_shape || !p_actor || p_actor == std::addressof(m_characterActor))
+				return physx::PxQueryHitType::eNONE;
+
+			/* A character only activates triggers */
+			if (!p_shape->getFlags().isSet(physx::PxShapeFlag::eTRIGGER_SHAPE))
+				return physx::PxQueryHitType::eNONE;
+
+			const physx::PxFilterData triggerFilterData = p_shape->getQueryFilterData();
+
+			if ((p_filterData.word0 & triggerFilterData.word1) == 0 || (triggerFilterData.word0 & p_filterData.word1) == 0)
+				return physx::PxQueryHitType::eNONE;
+
+			return physx::PxQueryHitType::eTOUCH;
+		}
+
+		physx::PxQueryHitType::Enum postFilter(const physx::PxFilterData&, const physx::PxQueryHit&, const physx::PxShape*, const physx::PxRigidActor*) override
+		{
+			return physx::PxQueryHitType::eTOUCH;
+		}
+
+	private:
+		const physx::PxRigidActor& m_characterActor;
+	};
+
+	/*
 	* PhysX reports the contact points of a pair in the order they have been generated. The
 	* strongest one (The one with the biggest impulse) is the most interesting one to report
 	* to the game, so it is the one exposed through the ContactInfo of both objects.
@@ -294,6 +334,9 @@ void OvPhysics::Core::PhysicsEngine::PostUpdate()
 	/* Trigger/trigger pairs are detected after the simulation, before the stay events */
 	TriggerTriggerEvents();
 
+	/* PhysX never simulates the pairs of a character, so its trigger overlaps are queried */
+	CharacterTriggerEvents();
+
 	TriggerStayEvents();
 
 	/* The listeners run here, once the engine is done touching its own containers */
@@ -502,6 +545,7 @@ void OvPhysics::Core::PhysicsEngine::Unconsider(PhysicalObject& p_toUnconsider)
 
 	/* The object is being destroyed, its listeners cannot be safely invoked anymore */
 	ClearTriggerContacts(p_toUnconsider, false);
+	ClearCharacterTriggerContacts(p_toUnconsider, false);
 }
 
 bool OvPhysics::Core::PhysicsEngine::IsPhysicalObjectAlive(const PhysicalObject* p_object) const
@@ -518,6 +562,25 @@ std::vector<OvPhysics::Entities::PhysicalObject*> OvPhysics::Core::PhysicsEngine
 		objects.push_back(std::addressof(object.get()));
 
 	return objects;
+}
+
+bool OvPhysics::Core::PhysicsEngine::PendingEvent::IsStartOrStay() const
+{
+	switch (type)
+	{
+	case EType::COLLISION_START:
+	case EType::COLLISION_STAY:
+	case EType::CONTACT_START:
+	case EType::CONTACT_STAY:
+	case EType::TRIGGER_START:
+	case EType::TRIGGER_STAY:
+	case EType::CHARACTER_TRIGGER_START:
+	case EType::CHARACTER_TRIGGER_STAY:
+		return true;
+
+	default:
+		return false;
+	}
 }
 
 void OvPhysics::Core::PhysicsEngine::QueueEvent(PendingEvent::EType p_type, PhysicalObject& p_target, PhysicalObject& p_other)
@@ -581,11 +644,55 @@ void OvPhysics::Core::PhysicsEngine::DispatchEvents()
 		m_pendingEvents.pop_front();
 
 		/* A listener may have destroyed one of the objects involved in a pending event */
-		if (!IsPhysicalObjectAlive(event.target) || !IsPhysicalObjectAlive(event.other))
+		if (!IsPhysicalObjectAlive(event.target))
+			continue;
+
+		if (event.character && !IsCharacterAlive(event.character))
 			continue;
 
 		PhysicalObject& target = *event.target;
+
+		/*
+		* A pair that has been closed during this step must not report anything else than its
+		* stop: a listener disabling an object (Collecting an item in a TriggerStart) would
+		* otherwise receive the stay event that was queued before the object was disabled.
+		*/
+		if (event.IsStartOrStay() && !target.IsEnabled())
+			continue;
+
+		if (event.character)
+		{
+			if (event.IsStartOrStay() && !event.character->IsEnabled())
+				continue;
+
+			switch (event.type)
+			{
+			case PendingEvent::EType::CHARACTER_TRIGGER_START:
+				target.CharacterTriggerStartEvent.Invoke(*event.character);
+				break;
+
+			case PendingEvent::EType::CHARACTER_TRIGGER_STAY:
+				target.CharacterTriggerStayEvent.Invoke(*event.character);
+				break;
+
+			case PendingEvent::EType::CHARACTER_TRIGGER_STOP:
+				target.CharacterTriggerStopEvent.Invoke(*event.character);
+				break;
+
+			default:
+				break;
+			}
+
+			continue;
+		}
+
+		if (!IsPhysicalObjectAlive(event.other))
+			continue;
+
 		PhysicalObject& other = *event.other;
+
+		if (event.IsStartOrStay() && !other.IsEnabled())
+			continue;
 
 		switch (event.type)
 		{
@@ -657,7 +764,10 @@ void OvPhysics::Core::PhysicsEngine::Unconsider(physx::PxRigidActor& p_toUnconsi
 	* be sent. Listeners are only notified when the object survives the removal.
 	*/
 	if (object)
+	{
 		ClearTriggerContacts(*object, !object->m_destroying);
+		ClearCharacterTriggerContacts(*object, !object->m_destroying);
+	}
 }
 
 void OvPhysics::Core::PhysicsEngine::ClearTriggerContacts(PhysicalObject& p_object, bool p_notify)
@@ -705,6 +815,165 @@ PhysicalObject* OvPhysics::Core::PhysicsEngine::FindPhysicalObject(physx::PxActo
 
 	const auto found = m_actorToPhysicalObject.find(p_actor);
 	return found != m_actorToPhysicalObject.end() ? found->second : nullptr;
+}
+
+void OvPhysics::Core::PhysicsEngine::QueueCharacterEvent(PendingEvent::EType p_type, CharacterController& p_character, PhysicalObject& p_trigger)
+{
+	PendingEvent event;
+	event.type = p_type;
+	event.target = std::addressof(p_trigger);
+	event.character = std::addressof(p_character);
+
+	m_pendingEvents.push_back(event);
+}
+
+bool OvPhysics::Core::PhysicsEngine::IsCharacterAlive(const CharacterController* p_character) const
+{
+	if (!p_character)
+		return false;
+
+	const std::vector<CharacterController*>& controllers = CharacterController::GetControllers();
+
+	return std::find(controllers.begin(), controllers.end(), p_character) != controllers.end();
+}
+
+void OvPhysics::Core::PhysicsEngine::ClearCharacterTriggerContacts(PhysicalObject& p_object, bool p_notify)
+{
+	/* Same contract as ClearTriggerContacts: the pairs are removed first, the stop events are
+	 * queued afterwards, so a listener never observes a half-cleared state */
+	std::vector<std::pair<CharacterController*, PhysicalObject*>> stoppedContacts;
+
+	for (auto it = m_characterTriggerEvents.begin(); it != m_characterTriggerEvents.end();)
+	{
+		if (it->second.trigger == std::addressof(p_object))
+		{
+			if (p_notify && it->second.character)
+				stoppedContacts.emplace_back(it->second.character, std::addressof(p_object));
+
+			it = m_characterTriggerEvents.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+
+	for (const auto& [character, trigger] : stoppedContacts)
+		QueueCharacterEvent(PendingEvent::EType::CHARACTER_TRIGGER_STOP, *character, *trigger);
+}
+
+void OvPhysics::Core::PhysicsEngine::CharacterTriggerEvents()
+{
+	using Key = std::pair<std::uintptr_t, std::uintptr_t>;
+
+	if (!m_scene)
+		return;
+
+	/* The characters that have been destroyed silently lose their pairs */
+	for (auto it = m_characterTriggerEvents.begin(); it != m_characterTriggerEvents.end();)
+	{
+		if (!IsCharacterAlive(it->second.character) || !IsPhysicalObjectAlive(it->second.trigger))
+			it = m_characterTriggerEvents.erase(it);
+		else
+			++it;
+	}
+
+	for (CharacterController* controller : CharacterController::GetControllers())
+	{
+		if (!controller || !controller->IsEnabled())
+			continue;
+
+		physx::PxRigidActor* actor = controller->GetActor();
+
+		if (!actor || actor->getNbShapes() == 0)
+			continue;
+
+		physx::PxShape* shape = nullptr;
+
+		if (actor->getShapes(&shape, 1) != 1 || !shape)
+			continue;
+
+		/* The capsule of the controller (Its position is the center of the capsule) */
+		const physx::PxCapsuleGeometry geometry
+		(
+			std::max(controller->GetRadius(), 0.01f),
+			std::max(controller->GetHeight(), 0.01f) * 0.5f
+		);
+
+		const OvMaths::FVector3 position = controller->GetPosition();
+		const physx::PxTransform pose(Conversion::ToPxVector3(position));
+
+		std::vector<physx::PxOverlapHit> hits;
+		OverlapCollector collector(hits);
+		CharacterOverlapFilter queryFilter(*actor);
+
+		const physx::PxQueryFilterData filterData
+		(
+			shape->getQueryFilterData(),
+			physx::PxQueryFlag::ePREFILTER | physx::PxQueryFlag::eSTATIC | physx::PxQueryFlag::eDYNAMIC
+		);
+
+		m_scene->overlap(geometry, pose, collector, filterData, &queryFilter);
+
+		/* A compound trigger reports one hit per shape, the pair itself is reported once */
+		std::unordered_set<std::uintptr_t> reported;
+
+		for (const physx::PxOverlapHit& hit : hits)
+		{
+			if (!hit.shape)
+				continue;
+
+			PhysicalObject* trigger = FindPhysicalObject(hit.shape->getActor());
+
+			if (!trigger || !trigger->IsTrigger() || !trigger->IsEnabled())
+				continue;
+
+			if (!reported.insert(reinterpret_cast<std::uintptr_t>(trigger)).second)
+				continue;
+
+			const Key key(reinterpret_cast<std::uintptr_t>(controller), reinterpret_cast<std::uintptr_t>(trigger));
+
+			const auto found = m_characterTriggerEvents.find(key);
+
+			if (found == m_characterTriggerEvents.end())
+			{
+				CharacterTriggerContact contact;
+				contact.character = controller;
+				contact.trigger = trigger;
+				contact.lastFrame = m_currentFrame;
+
+				m_characterTriggerEvents[key] = contact;
+
+				QueueCharacterEvent(PendingEvent::EType::CHARACTER_TRIGGER_START, *controller, *trigger);
+				QueueCharacterEvent(PendingEvent::EType::CHARACTER_TRIGGER_STAY, *controller, *trigger);
+			}
+			else
+			{
+				found->second.lastFrame = m_currentFrame;
+
+				QueueCharacterEvent(PendingEvent::EType::CHARACTER_TRIGGER_STAY, *controller, *trigger);
+			}
+		}
+	}
+
+	/* The pairs that have not been found again during this step are over */
+	std::vector<std::pair<CharacterController*, PhysicalObject*>> stoppedContacts;
+
+	for (auto it = m_characterTriggerEvents.begin(); it != m_characterTriggerEvents.end();)
+	{
+		if (it->second.lastFrame != m_currentFrame)
+		{
+			stoppedContacts.emplace_back(it->second.character, it->second.trigger);
+			it = m_characterTriggerEvents.erase(it);
+		}
+		else
+		{
+			++it;
+		}
+	}
+
+	for (const auto& [character, trigger] : stoppedContacts)
+		QueueCharacterEvent(PendingEvent::EType::CHARACTER_TRIGGER_STOP, *character, *trigger);
 }
 
 void OvPhysics::Core::PhysicsEngine::TriggerStayEvents()

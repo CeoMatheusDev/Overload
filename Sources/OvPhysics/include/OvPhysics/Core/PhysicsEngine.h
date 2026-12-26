@@ -22,6 +22,8 @@
 #include <OvPhysics/Entities/RaycastHit.h>
 #include <OvPhysics/Settings/PhysicsSettings.h>
 
+namespace OvPhysics::Entities { class CharacterController; }
+
 namespace physx
 {
 	class PxFoundation;
@@ -163,12 +165,25 @@ namespace OvPhysics::Core
 				/* Trigger events */
 				TRIGGER_START,
 				TRIGGER_STAY,
-				TRIGGER_STOP
+				TRIGGER_STOP,
+
+				/* Character controller/trigger events (Reported to the trigger) */
+				CHARACTER_TRIGGER_START,
+				CHARACTER_TRIGGER_STAY,
+				CHARACTER_TRIGGER_STOP
 			};
+
+			/**
+			* True for the events reporting that something started to overlap, or keeps
+			* overlapping (A listener that disables an object must not receive those anymore,
+			* only the stop event that closes the pair)
+			*/
+			bool IsStartOrStay() const;
 
 			EType type = EType::COLLISION_START;
 			Entities::PhysicalObject* target = nullptr;
 			Entities::PhysicalObject* other = nullptr;
+			Entities::CharacterController* character = nullptr;
 			Entities::ContactInfo contact;
 		};
 
@@ -204,6 +219,14 @@ namespace OvPhysics::Core
 		void QueueCollision(PendingEvent::EType p_type, Entities::PhysicalObject& p_first, Entities::PhysicalObject& p_second, const Entities::ContactInfo& p_firstContact, const Entities::ContactInfo& p_secondContact);
 
 		/**
+		* Queues a character controller event (Reported to the trigger the character overlaps)
+		* @param p_type
+		* @param p_character
+		* @param p_trigger
+		*/
+		void QueueCharacterEvent(PendingEvent::EType p_type, Entities::CharacterController& p_character, Entities::PhysicalObject& p_trigger);
+
+		/**
 		* Invokes every pending event. The listeners are allowed to queue new events (Disabling
 		* or destroying an object reports its TriggerStop), which are handled by the same loop.
 		* Events targeting an object that does not exist anymore are discarded.
@@ -223,6 +246,31 @@ namespace OvPhysics::Core
 		* the listeners are free to create or destroy physical objects while it is iterated)
 		*/
 		std::vector<Entities::PhysicalObject*> GetAlivePhysicalObjects() const;
+
+		/**
+		* A character is not simulated: PhysX never reports the triggers it overlaps, so the
+		* engine queries the trigger shapes overlapping the capsule of every controller, once
+		* per step, and reports the starts, the stays and the stops to the triggers. The
+		* collision layers and the collision matrix are respected, so a character only
+		* activates the triggers of the layers it collides with.
+		*/
+		void CharacterTriggerEvents();
+
+		/**
+		* Returns true if the given character controller still exists (The queued character
+		* events target a pointer that may have been destroyed in the meantime)
+		* @param p_character
+		*/
+		bool IsCharacterAlive(const Entities::CharacterController* p_character) const;
+
+		/**
+		* Erases the character controller/trigger pairs involving the given trigger (Used when
+		* a trigger is disabled or destroyed). Listeners are only notified when the object
+		* survives the removal.
+		* @param p_object
+		* @param p_notify
+		*/
+		void ClearCharacterTriggerContacts(Entities::PhysicalObject& p_object, bool p_notify);
 
 		void TriggerStayEvents();
 
@@ -282,6 +330,19 @@ namespace OvPhysics::Core
 
 		std::unordered_map<physx::PxActor*, Entities::PhysicalObject*> m_actorToPhysicalObject;
 		std::map<std::pair<std::uintptr_t, std::uintptr_t>, TriggerContact> m_triggerEvents;
+
+		/**
+		* A character controller overlapping a trigger (The character is not a physical object,
+		* so the pair is keyed by the addresses of both sides)
+		*/
+		struct CharacterTriggerContact
+		{
+			Entities::CharacterController* character = nullptr;
+			Entities::PhysicalObject* trigger = nullptr;
+			std::uint32_t lastFrame = 0;
+		};
+
+		std::map<std::pair<std::uintptr_t, std::uintptr_t>, CharacterTriggerContact> m_characterTriggerEvents;
 		std::vector<std::reference_wrapper<Entities::PhysicalObject>> m_physicalObjects;
 		std::unordered_set<const Entities::PhysicalObject*> m_alivePhysicalObjects;
 		std::uint32_t m_currentFrame = 0;

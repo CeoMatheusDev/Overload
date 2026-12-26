@@ -19,6 +19,7 @@ namespace physx
 	class PxMaterial;
 	class PxCapsuleController;
 	class PxControllerManager;
+	class PxRigidActor;
 }
 
 namespace OvPhysics::Entities
@@ -118,8 +119,10 @@ namespace OvPhysics::Entities
 		/**
 		* Bit set in the word2 of the filter data of the shape of a character controller.
 		* The simulation filter shader uses it to discard the pairs of the characters: they
-		* handle their own collisions through PxControllerFilters, so they never activate
-		* triggers, and the dynamic bodies pass through them.
+		* handle their own collisions through PxControllerFilters, and the dynamic bodies pass
+		* through them. The triggers are not lost for all that: the engine queries the
+		* triggers overlapping a character every step and reports them through the
+		* CharacterTriggerStartEvent/Stay/Stop of the triggers (See PhysicalObject)
 		*/
 		static constexpr std::uint32_t kFilterFlag = 1u << 0;
 
@@ -133,6 +136,17 @@ namespace OvPhysics::Entities
 		static physx::PxScene* s_scene;
 		static physx::PxControllerManager* s_controllerManager;
 		static Settings::CollisionMatrix s_collisionMatrix;
+
+		/**
+		* Returns the character controllers that are alive (The engine uses it to query the
+		* triggers overlapping them)
+		*/
+		static const std::vector<CharacterController*>& GetControllers();
+
+		/**
+		* Returns the PhysX actor of the controller (nullptr if the controller is disabled)
+		*/
+		physx::PxRigidActor* GetActor() const;
 
 	private:
 		bool CreateController();

@@ -186,6 +186,16 @@ void OvPhysics::Entities::CharacterController::ApplyFilterData()
 	shape->setQueryFilterData(filterData);
 }
 
+const std::vector<OvPhysics::Entities::CharacterController*>& OvPhysics::Entities::CharacterController::GetControllers()
+{
+	return s_controllers;
+}
+
+physx::PxRigidActor* OvPhysics::Entities::CharacterController::GetActor() const
+{
+	return m_controller ? m_controller->getActor() : nullptr;
+}
+
 void OvPhysics::Entities::CharacterController::RefilterControllers()
 {
 	for (CharacterController* controller : s_controllers)
