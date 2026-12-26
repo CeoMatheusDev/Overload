@@ -42,10 +42,14 @@ namespace
 				return physx::PxQueryHitType::eNONE;
 
 			/* A character is never blocked by a trigger */
-			if (p_shape->getFlags() & physx::PxShapeFlag::eTRIGGER_SHAPE)
+			if (p_shape->getFlags().isSet(physx::PxShapeFlag::eTRIGGER_SHAPE))
 				return physx::PxQueryHitType::eNONE;
 
 			const physx::PxFilterData shapeFilterData = p_shape->getQueryFilterData();
+
+			/* ... nor by another character (Two characters walk through each other) */
+			if ((shapeFilterData.word2 & OvPhysics::Entities::CharacterController::kFilterFlag) != 0)
+				return physx::PxQueryHitType::eNONE;
 
 			if ((p_filterData.word0 & shapeFilterData.word1) == 0 || (shapeFilterData.word0 & p_filterData.word1) == 0)
 				return physx::PxQueryHitType::eNONE;
@@ -76,15 +80,20 @@ namespace
 physx::PxScene* OvPhysics::Entities::CharacterController::s_scene = nullptr;
 physx::PxControllerManager* OvPhysics::Entities::CharacterController::s_controllerManager = nullptr;
 OvPhysics::Settings::CollisionMatrix OvPhysics::Entities::CharacterController::s_collisionMatrix;
+std::vector<OvPhysics::Entities::CharacterController*> OvPhysics::Entities::CharacterController::s_controllers;
 
 OvPhysics::Entities::CharacterController::CharacterController(const Settings::CharacterControllerSettings& p_settings) :
 	m_settings(p_settings)
 {
 	CreateController();
+
+	s_controllers.push_back(this);
 }
 
 OvPhysics::Entities::CharacterController::~CharacterController()
 {
+	s_controllers.erase(std::remove(s_controllers.begin(), s_controllers.end(), this), s_controllers.end());
+
 	ReleaseController();
 }
 
@@ -138,7 +147,50 @@ bool OvPhysics::Entities::CharacterController::CreateController()
 
 	m_controller->setPosition(physx::PxExtendedVec3(m_position.x, m_position.y, m_position.z));
 
+	ApplyFilterData();
+
 	return true;
+}
+
+/*
+* The controller is moved through scene queries, which do not go through the simulation filter
+* shader of the scene, so the collision layer of a character used to only live in its settings.
+* Giving the shape of the controller a real filter data makes it a regular physical object for
+* the queries (Its layer and mask are readable by anything filtering the scene), while the
+* character flag tells the simulation filter shader that its pairs must be discarded.
+*/
+void OvPhysics::Entities::CharacterController::ApplyFilterData()
+{
+	if (!m_controller)
+		return;
+
+	physx::PxRigidActor* actor = m_controller->getActor();
+
+	if (!actor || actor->getNbShapes() == 0)
+		return;
+
+	physx::PxShape* shape = nullptr;
+
+	if (actor->getShapes(&shape, 1) != 1 || !shape)
+		return;
+
+	const std::uint32_t layer = std::min<std::uint32_t>(m_settings.layer, Settings::CollisionMatrix::kMaxLayers - 1);
+
+	physx::PxFilterData filterData;
+	filterData.word0 = 1u << layer;
+	filterData.word1 = s_collisionMatrix.GetCollisionMask(layer);
+	filterData.word2 = kFilterFlag;
+	filterData.word3 = 0;
+
+	shape->setSimulationFilterData(filterData);
+	shape->setQueryFilterData(filterData);
+}
+
+void OvPhysics::Entities::CharacterController::RefilterControllers()
+{
+	for (CharacterController* controller : s_controllers)
+		if (controller)
+			controller->ApplyFilterData();
 }
 
 void OvPhysics::Entities::CharacterController::ReleaseController()
@@ -360,4 +412,6 @@ void OvPhysics::Entities::CharacterController::SetSpeed(float p_speed)
 void OvPhysics::Entities::CharacterController::SetLayer(std::uint32_t p_layer)
 {
 	m_settings.layer = std::min<std::uint32_t>(p_layer, Settings::CollisionMatrix::kMaxLayers - 1);
+
+	ApplyFilterData();
 }

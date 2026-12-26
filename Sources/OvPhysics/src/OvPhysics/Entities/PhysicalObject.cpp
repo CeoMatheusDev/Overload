@@ -199,6 +199,11 @@ bool OvPhysics::Entities::PhysicalObject::SupportsDynamicSimulation() const
 	return true;
 }
 
+bool OvPhysics::Entities::PhysicalObject::SupportsTrigger() const
+{
+	return true;
+}
+
 OvPhysics::Entities::PhysicalObject::EActivationState OvPhysics::Entities::PhysicalObject::GetActivationState() const
 {
 	return m_activationState;
@@ -276,6 +281,28 @@ void OvPhysics::Entities::PhysicalObject::SetAngularFactor(const OvMaths::FVecto
 
 void OvPhysics::Entities::PhysicalObject::SetTrigger(bool p_trigger)
 {
+	/*
+	* PhysX does not accept every geometry as a trigger shape (Triangle meshes for instance).
+	* PhysX would reject the trigger flag after the simulation flag has been disabled, leaving
+	* the object without any collision at all, so the request is discarded instead.
+	*/
+	if (p_trigger && !SupportsTrigger())
+	{
+		OVLOG_WARNING("The shape of this physical object cannot be a trigger, the request is ignored");
+
+		/* The shape has to keep its simulation flag, or the object would lose its collisions */
+		m_trigger = false;
+
+		if (m_shape)
+			ApplyShapeFlags(*m_shape);
+
+		for (ExtraShape& extraShape : m_extraShapes)
+			if (extraShape.shape)
+				ApplyShapeFlags(*extraShape.shape);
+
+		return;
+	}
+
 	m_trigger = p_trigger;
 
 	if (m_shape)
