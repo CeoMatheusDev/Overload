@@ -19,7 +19,6 @@ namespace OvPhysics::Entities
 		/**
 		* PhysicalSphere constructor (Internal transform management)
 		* @param p_radius
-		* @param p_height
 		*/
 		PhysicalSphere(float p_radius = 1.f);
 
@@ -27,7 +26,6 @@ namespace OvPhysics::Entities
 		* PhysicalSphere constructor (External transform management)
 		* @param p_transform
 		* @param p_radius
-		* @param p_height
 		*/
 		PhysicalSphere(OvMaths::FTransform& p_transform, float p_radius = 1.f);
 
@@ -45,7 +43,8 @@ namespace OvPhysics::Entities
 	private:
 		void CreateCollisionShape(float p_radius);
 		void RecreateCollisionShape(float p_radius);
-		virtual void SetLocalScaling(const OvMaths::FVector3& p_scaling) override;
+		virtual void CreateShape() override;
+		virtual void UpdateShapeGeometry() override;
 
 	private:
 		float m_radius;

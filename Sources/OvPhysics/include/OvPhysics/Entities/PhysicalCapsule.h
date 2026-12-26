@@ -39,7 +39,7 @@ namespace OvPhysics::Entities
 
 		/**
 		* Defines a new height for the capsule
-		* @param p_radius
+		* @param p_height
 		*/
 		void SetHeight(float p_height);
 
@@ -56,7 +56,8 @@ namespace OvPhysics::Entities
 	private:
 		void CreateCollisionShape(float p_radius, float p_height);
 		void RecreateCollisionShape(float p_radius, float p_height);
-		virtual void SetLocalScaling(const OvMaths::FVector3& p_scaling) override;
+		virtual void CreateShape() override;
+		virtual void UpdateShapeGeometry() override;
 
 	private:
 		float m_radius;

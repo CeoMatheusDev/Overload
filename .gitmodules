@@ -1,8 +1,3 @@
-[submodule "JoltPhysics"]
-	path = Dependencies/JoltPhysics
-	url = https://github.com/jrouwe/JoltPhysics.git
-	shallow = true
-	branch = master
 [submodule "PhysX"]
 	path = Dependencies/PhysX
 	url = https://github.com/NVIDIA-Omniverse/PhysX.git

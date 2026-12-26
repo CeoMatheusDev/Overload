@@ -6,59 +6,127 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <utility>
 
-#include <bullet/btBulletCollisionCommon.h>
-#include <bullet/btBulletDynamicsCommon.h>
+#include <PxPhysicsAPI.h>
+#include <extensions/PxDefaultAllocator.h>
+#include <extensions/PxDefaultCpuDispatcher.h>
+#include <extensions/PxDefaultErrorCallback.h>
 
 #include <OvDebug/Logger.h>
-
 #include <OvPhysics/Core/PhysicsEngine.h>
 #include <OvPhysics/Entities/PhysicalObject.h>
 #include <OvPhysics/Tools/Conversion.h>
 
-using namespace OvPhysics::Tools;
 using namespace OvPhysics::Entities;
+using namespace OvPhysics::Tools;
 
-std::map<std::pair<PhysicalObject*, PhysicalObject*>, bool> OvPhysics::Core::PhysicsEngine::m_collisionEvents;
+namespace
+{
+	constexpr physx::PxU32 kMaxRaycastHits = 16;
+}
 
 OvPhysics::Core::PhysicsEngine::PhysicsEngine(const Settings::PhysicsSettings & p_settings)
 {
-	m_collisionConfig = std::make_unique<btDefaultCollisionConfiguration>();
-	m_dispatcher = std::make_unique<btCollisionDispatcher>(m_collisionConfig.get());
-	m_broadphase = std::make_unique<btDbvtBroadphase>();
-	m_solver = std::make_unique<btSequentialImpulseConstraintSolver>();
-	m_world = std::make_unique<btDiscreteDynamicsWorld>(m_dispatcher.get(), m_broadphase.get(), m_solver.get(), m_collisionConfig.get());
+	m_allocator = new physx::PxDefaultAllocator();
+	m_errorCallback = new physx::PxDefaultErrorCallback();
 
-	m_world->setGravity(Conversion::ToBtVector3(p_settings.gravity));
+	m_foundation = ::PxCreateFoundation(PX_PHYSICS_VERSION, *m_allocator, *m_errorCallback);
+
+	if (!m_foundation)
+	{
+		OVLOG_ERROR("Failed to create the PhysX foundation");
+		return;
+	}
+
+	const physx::PxTolerancesScale tolerancesScale;
+
+	m_physics = ::PxCreatePhysics(PX_PHYSICS_VERSION, *m_foundation, tolerancesScale, false, nullptr);
+
+	if (!m_physics)
+	{
+		OVLOG_ERROR("Failed to create the PhysX physics SDK");
+		return;
+	}
+
+	m_dispatcher = physx::PxDefaultCpuDispatcherCreate(0);
+
+	physx::PxSceneDesc sceneDesc(tolerancesScale);
+	sceneDesc.gravity = Conversion::ToPxVector3(p_settings.gravity);
+	sceneDesc.cpuDispatcher = m_dispatcher;
+	sceneDesc.filterShader = &PhysicsEngine::SimulationFilterShader;
+	sceneDesc.simulationEventCallback = this;
+	sceneDesc.flags |= physx::PxSceneFlag::eENABLE_CCD;
+
+	m_scene = m_physics->createScene(sceneDesc);
+
+	if (!m_scene)
+	{
+		OVLOG_ERROR("Failed to create the PhysX scene");
+		return;
+	}
+
+	PhysicalObject::s_physics = m_physics;
 
 	ListenToPhysicalObjects();
-	SetCollisionCallback();
 }
 
 OvPhysics::Core::PhysicsEngine::~PhysicsEngine()
 {
+	PhysicalObject::s_physics = nullptr;
 
+	if (m_scene)
+	{
+		m_scene->release();
+		m_scene = nullptr;
+	}
+
+	if (m_physics)
+	{
+		m_physics->release();
+		m_physics = nullptr;
+	}
+
+	if (m_dispatcher)
+	{
+		m_dispatcher->release();
+		m_dispatcher = nullptr;
+	}
+
+	if (m_foundation)
+	{
+		m_foundation->release();
+		m_foundation = nullptr;
+	}
+
+	delete m_errorCallback;
+	delete m_allocator;
 }
 
 void OvPhysics::Core::PhysicsEngine::PreUpdate()
 {
-	std::for_each(m_physicalObjects.begin(), m_physicalObjects.end(), std::mem_fn(&PhysicalObject::UpdateBtTransform));
-
-	ResetCollisionEvents();
+	std::for_each(m_physicalObjects.begin(), m_physicalObjects.end(), std::mem_fn(&PhysicalObject::UpdatePhysicsTransform));
 }
 
 void OvPhysics::Core::PhysicsEngine::PostUpdate()
 {
 	std::for_each(m_physicalObjects.begin(), m_physicalObjects.end(), std::mem_fn(&PhysicalObject::UpdateFTransform));
 
-	CheckCollisionStopEvents();
+	TriggerStayEvents();
 }
 
 bool OvPhysics::Core::PhysicsEngine::Update(float p_deltaTime)
 {
+	if (!m_scene || p_deltaTime <= 0.0f)
+		return false;
+
 	PreUpdate();
 
-	if (m_world->stepSimulation(p_deltaTime, 10))
+	++m_currentFrame;
+
+	m_scene->simulate(p_deltaTime);
+
+	if (m_scene->fetchResults(true))
 	{
 		PostUpdate();
 		return true;
@@ -69,54 +137,67 @@ bool OvPhysics::Core::PhysicsEngine::Update(float p_deltaTime)
 
 std::optional<RaycastHit> OvPhysics::Core::PhysicsEngine::Raycast(OvMaths::FVector3 p_origin, OvMaths::FVector3 p_direction, float p_distance)
 {
-	if (p_direction == OvMaths::FVector3::Zero)
+	if (!m_scene)
 		return {};
 
-	btVector3 origin = Tools::Conversion::ToBtVector3(p_origin);
-	btVector3 target = Tools::Conversion::ToBtVector3(p_origin + p_direction * p_distance);
+	physx::PxVec3 origin = Conversion::ToPxVector3(p_origin);
+	physx::PxVec3 direction = Conversion::ToPxVector3(p_direction);
+
+	const float directionLength = direction.magnitude();
+
+	if (directionLength == 0.0f)
+		return {};
+
+	direction /= directionLength;
+
+	physx::PxRaycastHit hits[kMaxRaycastHits];
+	physx::PxRaycastBuffer raycastBuffer(hits, kMaxRaycastHits);
+
+	m_scene->raycast
+	(
+		origin,
+		direction,
+		p_distance * directionLength,
+		raycastBuffer,
+		physx::PxHitFlag::eDEFAULT,
+		physx::PxQueryFilterData()
+	);
+
+	if (!raycastBuffer.hasAnyHits())
+		return {};
 
 	RaycastHit resultHit;
 
-	// Try to get First Hit
-	btCollisionWorld::ClosestRayResultCallback ClosestRayCallback(origin, target);
-	m_world->rayTest(origin, target, ClosestRayCallback);
+	const physx::PxRaycastHit& firstHit = raycastBuffer.getAnyHit(0);
+	resultHit.FirstResultObject = FindPhysicalObject(firstHit.actor);
 
-	if (ClosestRayCallback.hasHit())
+	for (physx::PxU32 i = 0; i < raycastBuffer.getNbAnyHits(); ++i)
 	{
-		// Get First Hit
-		resultHit.FirstResultObject = reinterpret_cast<OvPhysics::Entities::PhysicalObject*>(ClosestRayCallback.m_collisionObject->getUserPointer());
-
-		// Try to get all Hit
-		btCollisionWorld::AllHitsRayResultCallback rayCallback(origin, target);
-		m_world->rayTest(origin, target, rayCallback);
-
-		// Get all Hit
-		for (int i = 0; i < rayCallback.m_collisionObjects.size(); i++)
-			resultHit.ResultObjects.push_back(reinterpret_cast<OvPhysics::Entities::PhysicalObject*>(rayCallback.m_collisionObjects[i]->getUserPointer()));
-
-		return resultHit;
+		if (PhysicalObject* object = FindPhysicalObject(raycastBuffer.getAnyHit(i).actor))
+			resultHit.ResultObjects.push_back(object);
 	}
-	else
-		return {};
+
+	return resultHit;
 }
 
 void OvPhysics::Core::PhysicsEngine::SetGravity(const OvMaths::FVector3 & p_gravity)
 {
-	m_world->setGravity(Conversion::ToBtVector3(p_gravity));
+	if (m_scene)
+		m_scene->setGravity(Conversion::ToPxVector3(p_gravity));
 }
 
 OvMaths::FVector3 OvPhysics::Core::PhysicsEngine::GetGravity() const
 {
-	return Conversion::ToOvVector3(m_world->getGravity());
+	return m_scene ? Conversion::ToOvVector3(m_scene->getGravity()) : OvMaths::FVector3::Zero;
 }
 
 void OvPhysics::Core::PhysicsEngine::ListenToPhysicalObjects()
 {
-	PhysicalObject::CreatedEvent += std::bind(static_cast<void(PhysicsEngine::*)(PhysicalObject&)>(&PhysicsEngine::Consider), this, std::placeholders::_1);
-	PhysicalObject::DestroyedEvent += std::bind(static_cast<void(PhysicsEngine::*)(PhysicalObject&)>(&PhysicsEngine::Unconsider), this, std::placeholders::_1);
+	PhysicalObject::CreatedEvent += [this](PhysicalObject& p_toConsider) { Consider(p_toConsider); };
+	PhysicalObject::DestroyedEvent += [this](PhysicalObject& p_toUnconsider) { Unconsider(p_toUnconsider); };
 
-	PhysicalObject::ConsiderEvent += std::bind(static_cast<void(PhysicsEngine::*)(btRigidBody&)>(&PhysicsEngine::Consider), this, std::placeholders::_1);
-	PhysicalObject::UnconsiderEvent += std::bind(static_cast<void(PhysicsEngine::*)(btRigidBody&)>(&PhysicsEngine::Unconsider), this, std::placeholders::_1);
+	PhysicalObject::ConsiderEvent += [this](physx::PxRigidActor& p_toConsider) { Consider(p_toConsider); };
+	PhysicalObject::UnconsiderEvent += [this](physx::PxRigidActor& p_toUnconsider) { Unconsider(p_toUnconsider); };
 }
 
 void OvPhysics::Core::PhysicsEngine::Consider(PhysicalObject& p_toConsider)
@@ -128,157 +209,215 @@ void OvPhysics::Core::PhysicsEngine::Unconsider(PhysicalObject& p_toUnconsider)
 {
 	{
 		auto found = std::find_if(m_physicalObjects.begin(), m_physicalObjects.end(), [&p_toUnconsider](std::reference_wrapper<PhysicalObject> element)
-		{
-			return std::addressof(p_toUnconsider) == std::addressof(element.get());
-		});
+			{
+				return std::addressof(p_toUnconsider) == std::addressof(element.get());
+			});
 
 		if (found != m_physicalObjects.end())
 			m_physicalObjects.erase(found);
 	}
 
 	{
-		decltype(m_collisionEvents)::iterator iter = m_collisionEvents.begin();
-		decltype(m_collisionEvents)::iterator endIter = m_collisionEvents.end();
-
-		for (; iter != endIter; )
+		for (auto it = m_triggerEvents.begin(); it != m_triggerEvents.end();)
 		{
-			if (iter->first.first == std::addressof(p_toUnconsider) || iter->first.second == std::addressof(p_toUnconsider))
-			{
-				m_collisionEvents.erase(iter++);
-			}
-			else {
-				++iter;
-			}
-		}
-	}
-}
-
-void OvPhysics::Core::PhysicsEngine::Consider(btRigidBody& p_toConsider)
-{
-	m_world->addRigidBody(&p_toConsider);
-}
-
-void OvPhysics::Core::PhysicsEngine::Unconsider(btRigidBody& p_toUnconsider)
-{
-	m_world->removeRigidBody(&p_toUnconsider);
-}
-
-void OvPhysics::Core::PhysicsEngine::ResetCollisionEvents()
-{
-	for (auto& element : m_collisionEvents)
-		element.second = false;
-}
-
-void OvPhysics::Core::PhysicsEngine::CheckCollisionStopEvents()
-{
-	for (auto it = m_collisionEvents.begin(); it != m_collisionEvents.end();)
-	{
-		auto objects = it->first;
-		if (!it->second)
-		{
-			if (!objects.first->IsTrigger() && !objects.second->IsTrigger())
-			{
-				objects.first->CollisionStopEvent.Invoke(*objects.second);
-				objects.second->CollisionStopEvent.Invoke(*objects.first);
-			}
+			if (it->second.first == std::addressof(p_toUnconsider) || it->second.second == std::addressof(p_toUnconsider))
+				it = m_triggerEvents.erase(it);
 			else
-			{
-				if (objects.first->IsTrigger())
-					objects.first->TriggerStopEvent.Invoke(*objects.second);
-				else
-					objects.second->TriggerStopEvent.Invoke(*objects.first);
-			}
-
-			it = m_collisionEvents.erase(it);
+				++it;
 		}
-		else
-			++it;
 	}
 }
 
-bool OvPhysics::Core::PhysicsEngine::CollisionCallback(btManifoldPoint& cp, const btCollisionObjectWrapper* obj1, int id1, int index1, const btCollisionObjectWrapper* obj2, int id2, int index2)
+void OvPhysics::Core::PhysicsEngine::Consider(physx::PxRigidActor& p_toConsider)
 {
-	auto object1 = reinterpret_cast<PhysicalObject*>(obj1->getCollisionObject()->getUserPointer());
-	auto object2 = reinterpret_cast<PhysicalObject*>(obj2->getCollisionObject()->getUserPointer());
+	if (!m_scene)
+		return;
 
-	if (object1 && object2)
+	m_scene->addActor(p_toConsider);
+
+	if (p_toConsider.userData)
+		m_actorToPhysicalObject[static_cast<physx::PxActor*>(&p_toConsider)] = static_cast<PhysicalObject*>(p_toConsider.userData);
+}
+
+void OvPhysics::Core::PhysicsEngine::Unconsider(physx::PxRigidActor& p_toUnconsider)
+{
+	if (m_scene)
+		m_scene->removeActor(p_toUnconsider);
+
+	m_actorToPhysicalObject.erase(static_cast<physx::PxActor*>(&p_toUnconsider));
+}
+
+PhysicalObject* OvPhysics::Core::PhysicsEngine::FindPhysicalObject(physx::PxActor* p_actor) const
+{
+	if (!p_actor)
+		return nullptr;
+
+	const auto found = m_actorToPhysicalObject.find(p_actor);
+	return found != m_actorToPhysicalObject.end() ? found->second : nullptr;
+}
+
+void OvPhysics::Core::PhysicsEngine::TriggerStayEvents()
+{
+	for (auto& [key, contact] : m_triggerEvents)
 	{
-		/* If the objects are not all trigger, enter */
-		if (!object1->IsTrigger() || !object2->IsTrigger())
+		(void)key;
+
+		if (contact.lastFrame != m_currentFrame)
 		{
-			if (m_collisionEvents.find({ object1 , object2 }) == m_collisionEvents.end())
-			{
-				/* If object is trigger, invoke Trigger event,
-				 * else : is the other object trigger ? yes -> do nothing, no -> invoke Collision event
-				 */
+			if (contact.first->IsTrigger())
+				contact.first->TriggerStayEvent.Invoke(*contact.second);
 
-				 // Object 1 (Start event)
-				if (object1->IsTrigger())
-					object1->TriggerStartEvent.Invoke(*object2);
-				else
-				{
-					if (!object2->IsTrigger())
-						object1->CollisionStartEvent.Invoke(*object2);
-				}
-				// Object 2 (Start event)
-				if (object2->IsTrigger())
-					object2->TriggerStartEvent.Invoke(*object1);
-				else
-				{
-					if (!object1->IsTrigger())
-						object2->CollisionStartEvent.Invoke(*object1);
-				}
+			if (contact.second->IsTrigger())
+				contact.second->TriggerStayEvent.Invoke(*contact.first);
 
-				// Object 1 (Stay event)
-				if (object1->IsTrigger())
-					object1->TriggerStayEvent.Invoke(*object2);
-				else
-				{
-					if (!object2->IsTrigger())
-						object1->CollisionStayEvent.Invoke(*object2);
-				}
-				// Object 2 (Stay event)
-				if (object2->IsTrigger())
-					object2->TriggerStayEvent.Invoke(*object1);
-				else
-				{
-					if (!object1->IsTrigger())
-						object2->CollisionStayEvent.Invoke(*object1);
-				}
-
-				m_collisionEvents[{ object1, object2 }] = true;
-			}
-			else
-			{
-				if (!m_collisionEvents[{ object1, object2 }])
-				{
-					// Object 1 (Stay event)
-					if (object1->IsTrigger())
-						object1->TriggerStayEvent.Invoke(*object2);
-					else
-					{
-						if (!object2->IsTrigger())
-							object1->CollisionStayEvent.Invoke(*object2);
-					}
-					// Object 2 (Stay event)
-					if (object2->IsTrigger())
-						object2->TriggerStayEvent.Invoke(*object1);
-					else
-					{
-						if (!object1->IsTrigger())
-							object2->CollisionStayEvent.Invoke(*object1);
-					}
-
-					m_collisionEvents[{ object1, object2 }] = true;
-				}
-			}
+			contact.lastFrame = m_currentFrame;
 		}
 	}
-
-	return false;
 }
 
-void OvPhysics::Core::PhysicsEngine::SetCollisionCallback()
+void OvPhysics::Core::PhysicsEngine::onConstraintBreak(physx::PxConstraintInfo* p_constraints, physx::PxU32 p_count)
 {
-	gContactAddedCallback = &PhysicsEngine::CollisionCallback;
+	PX_UNUSED(p_constraints);
+	PX_UNUSED(p_count);
+}
+
+void OvPhysics::Core::PhysicsEngine::onWake(physx::PxActor** p_actors, physx::PxU32 p_count)
+{
+	PX_UNUSED(p_actors);
+	PX_UNUSED(p_count);
+}
+
+void OvPhysics::Core::PhysicsEngine::onSleep(physx::PxActor** p_actors, physx::PxU32 p_count)
+{
+	PX_UNUSED(p_actors);
+	PX_UNUSED(p_count);
+}
+
+void OvPhysics::Core::PhysicsEngine::onContact(const physx::PxContactPairHeader& p_pairHeader, const physx::PxContactPair* p_pairs, physx::PxU32 p_nbPairs)
+{
+	if (p_nbPairs == 0)
+		return;
+
+	PhysicalObject* object0 = FindPhysicalObject(p_pairHeader.actors[0]);
+	PhysicalObject* object1 = FindPhysicalObject(p_pairHeader.actors[1]);
+
+	if (!object0 || !object1 || object0 == object1)
+		return;
+
+	/* Trigger pairs are reported through onTrigger */
+	if (object0->IsTrigger() || object1->IsTrigger())
+		return;
+
+	for (physx::PxU32 i = 0; i < p_nbPairs; ++i)
+	{
+		const physx::PxPairFlags events = p_pairs[i].events;
+
+		if (events.isSet(physx::PxPairFlag::eNOTIFY_TOUCH_FOUND))
+		{
+			object0->CollisionStartEvent.Invoke(*object1);
+			object1->CollisionStartEvent.Invoke(*object0);
+
+			object0->CollisionStayEvent.Invoke(*object1);
+			object1->CollisionStayEvent.Invoke(*object0);
+		}
+		else if (events.isSet(physx::PxPairFlag::eNOTIFY_TOUCH_PERSISTS))
+		{
+			object0->CollisionStayEvent.Invoke(*object1);
+			object1->CollisionStayEvent.Invoke(*object0);
+		}
+
+		if (events.isSet(physx::PxPairFlag::eNOTIFY_TOUCH_LOST))
+		{
+			object0->CollisionStopEvent.Invoke(*object1);
+			object1->CollisionStopEvent.Invoke(*object0);
+		}
+	}
+}
+
+void OvPhysics::Core::PhysicsEngine::onTrigger(physx::PxTriggerPair* p_pairs, physx::PxU32 p_count)
+{
+	for (physx::PxU32 i = 0; i < p_count; ++i)
+	{
+		const physx::PxTriggerPair& pair = p_pairs[i];
+
+		PhysicalObject* triggerObject = FindPhysicalObject(pair.triggerActor);
+		PhysicalObject* otherObject = FindPhysicalObject(pair.otherActor);
+
+		if (!triggerObject || !otherObject)
+			continue;
+
+		const std::uintptr_t address0 = reinterpret_cast<std::uintptr_t>(triggerObject);
+		const std::uintptr_t address1 = reinterpret_cast<std::uintptr_t>(otherObject);
+		const auto key = std::make_pair(std::min(address0, address1), std::max(address0, address1));
+
+		if (pair.status == physx::PxPairFlag::eNOTIFY_TOUCH_FOUND)
+		{
+			TriggerContact& contact = m_triggerEvents[key];
+
+			if (contact.first == nullptr)
+			{
+				contact.first = address0 < address1 ? triggerObject : otherObject;
+				contact.second = address0 < address1 ? otherObject : triggerObject;
+
+				if (triggerObject->IsTrigger())
+				{
+					triggerObject->TriggerStartEvent.Invoke(*otherObject);
+					triggerObject->TriggerStayEvent.Invoke(*otherObject);
+				}
+
+				if (otherObject->IsTrigger())
+				{
+					otherObject->TriggerStartEvent.Invoke(*triggerObject);
+					otherObject->TriggerStayEvent.Invoke(*triggerObject);
+				}
+			}
+
+			contact.lastFrame = m_currentFrame;
+		}
+		else if (pair.status == physx::PxPairFlag::eNOTIFY_TOUCH_LOST)
+		{
+			if (triggerObject->IsTrigger())
+				triggerObject->TriggerStopEvent.Invoke(*otherObject);
+
+			if (otherObject->IsTrigger())
+				otherObject->TriggerStopEvent.Invoke(*triggerObject);
+
+			m_triggerEvents.erase(key);
+		}
+	}
+}
+
+void OvPhysics::Core::PhysicsEngine::onAdvance(const physx::PxRigidBody* const* p_bodyBuffer, const physx::PxTransform* p_poseBuffer, physx::PxU32 p_count)
+{
+	PX_UNUSED(p_bodyBuffer);
+	PX_UNUSED(p_poseBuffer);
+	PX_UNUSED(p_count);
+}
+
+physx::PxFilterFlags OvPhysics::Core::PhysicsEngine::SimulationFilterShader
+(
+	physx::PxFilterObjectAttributes p_attributes0, physx::PxFilterData p_filterData0,
+	physx::PxFilterObjectAttributes p_attributes1, physx::PxFilterData p_filterData1,
+	physx::PxPairFlags& p_pairFlags, const void* p_constantBlock, physx::PxU32 p_constantBlockSize)
+{
+	PX_UNUSED(p_filterData0);
+	PX_UNUSED(p_filterData1);
+	PX_UNUSED(p_constantBlock);
+	PX_UNUSED(p_constantBlockSize);
+
+	/* Triggers are reported through onTrigger */
+	if (physx::PxFilterObjectIsTrigger(p_attributes0) || physx::PxFilterObjectIsTrigger(p_attributes1))
+	{
+		p_pairFlags = physx::PxPairFlag::eTRIGGER_DEFAULT;
+		return physx::PxFilterFlags();
+	}
+
+	p_pairFlags = physx::PxPairFlag::eSOLVE_CONTACT
+		| physx::PxPairFlag::eDETECT_DISCRETE_CONTACT
+		| physx::PxPairFlag::eDETECT_CCD_CONTACT
+		| physx::PxPairFlag::eNOTIFY_TOUCH_FOUND
+		| physx::PxPairFlag::eNOTIFY_TOUCH_PERSISTS
+		| physx::PxPairFlag::eNOTIFY_TOUCH_LOST;
+
+	return physx::PxFilterFlags();
 }

@@ -14,11 +14,8 @@ project "OvPhysics"
 		"**.ini"
 	}
 
-	includedirs { 
+	includedirs {
 		-- Dependencies
-		dependdir .. "bullet3/",
-		dependdir .. "bullet3/bullet",
-		dependdir .. "JoltPhysics/",
 		dependdir .. "PhysX/physx/include",
 		dependdir .. "PhysX/physx/source/common/include",
 
@@ -31,7 +28,7 @@ project "OvPhysics"
 		"include"
 	}
 
-	links { "Jolt" }
+	links { "PhysX" }
 
 	filter { "configurations:Debug" }
 		defines { "DEBUG", "_DEBUG" }

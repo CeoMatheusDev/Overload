@@ -39,7 +39,7 @@ project "OvGame"
 		-- Dependencies
 		"assimp",
 		"baregl",
-		"bullet3",
+		"PhysX",
 		"freetype",
 		"glfw",
 		"ImGui",
@@ -103,14 +103,14 @@ project "OvGame"
 			"-Wl,--whole-archive",
 			outputdir .. "%{cfg.buildcfg}/baregl/libbaregl.a",
 			outputdir .. "%{cfg.buildcfg}/ImGui/libImGui.a",
-			outputdir .. "%{cfg.buildcfg}/bullet3/libbullet3.a",
+			outputdir .. "%{cfg.buildcfg}/PhysX/libPhysX.a",
 			outputdir .. "%{cfg.buildcfg}/lua/liblua.a",
 			outputdir .. "%{cfg.buildcfg}/soloud/libsoloud.a",
 			outputdir .. "%{cfg.buildcfg}/OvAudio/libOvAudio.a",
 			outputdir .. "%{cfg.buildcfg}/assimp/libassimp.a",
 			outputdir .. "%{cfg.buildcfg}/tinyxml2/libtinyxml2.a",
 			"-Wl,--no-whole-archive",
-			"-Wl,--allow-multiple-definition",  -- Tracy and Bullet3 have some duplicate symbols
+			"-Wl,--allow-multiple-definition",  -- Tracy and PhysX have some duplicate symbols
 		}
 
 		postbuildcommands {
