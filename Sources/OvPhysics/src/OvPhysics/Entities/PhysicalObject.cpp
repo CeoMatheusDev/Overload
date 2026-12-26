@@ -17,6 +17,7 @@ using namespace OvPhysics::Tools;
 using namespace OvPhysics::Settings;
 
 physx::PxPhysics* OvPhysics::Entities::PhysicalObject::s_physics = nullptr;
+OvPhysics::Settings::CollisionMatrix OvPhysics::Entities::PhysicalObject::s_collisionMatrix;
 
 OvTools::Eventing::Event<OvPhysics::Entities::PhysicalObject&>	OvPhysics::Entities::PhysicalObject::CreatedEvent;
 OvTools::Eventing::Event<OvPhysics::Entities::PhysicalObject&>	OvPhysics::Entities::PhysicalObject::DestroyedEvent;
@@ -142,6 +143,11 @@ bool OvPhysics::Entities::PhysicalObject::IsStatic() const
 OvPhysics::Entities::PhysicalObject::EActivationState OvPhysics::Entities::PhysicalObject::GetActivationState() const
 {
 	return m_activationState;
+}
+
+std::uint32_t OvPhysics::Entities::PhysicalObject::GetLayer() const
+{
+	return m_layer;
 }
 
 OvMaths::FTransform& OvPhysics::Entities::PhysicalObject::GetTransform()
@@ -277,6 +283,12 @@ void OvPhysics::Entities::PhysicalObject::SetActivationState(EActivationState p_
 	}
 }
 
+void OvPhysics::Entities::PhysicalObject::SetLayer(std::uint32_t p_layer)
+{
+	m_layer = std::min(p_layer, Settings::CollisionMatrix::kMaxLayers - 1);
+	ApplyCollisionFilter();
+}
+
 void OvPhysics::Entities::PhysicalObject::SetEnabled(bool p_enabled)
 {
 	m_enabled = p_enabled;
@@ -393,6 +405,29 @@ void OvPhysics::Entities::PhysicalObject::ApplyVelocityFactors()
 	m_body->setAngularVelocity(angularVelocity, false);
 }
 
+/*
+* PhysX decides whether two shapes interact through their simulation filter data. The first
+* word holds the layer of the shape (as a single bit) and the second one the mask of every
+* layer it is allowed to collide with, taken from the collision matrix of the engine. The
+* filter shader only has to check both words to know if a pair is allowed.
+*/
+void OvPhysics::Entities::PhysicalObject::ApplyCollisionFilter()
+{
+	if (!m_shape)
+		return;
+
+	const std::uint32_t layer = std::min(m_layer, Settings::CollisionMatrix::kMaxLayers - 1);
+
+	physx::PxFilterData filterData;
+	filterData.word0 = 1u << layer;
+	filterData.word1 = s_collisionMatrix.GetCollisionMask(layer);
+	filterData.word2 = 0;
+	filterData.word3 = 0;
+
+	m_shape->setSimulationFilterData(filterData);
+	m_shape->setQueryFilterData(filterData);
+}
+
 void OvPhysics::Entities::PhysicalObject::Consider()
 {
 	if (!m_considered && m_actor)
@@ -459,6 +494,7 @@ void OvPhysics::Entities::PhysicalObject::CreateBody(const Settings::BodySetting
 	}
 
 	UpdateShapeGeometry();
+	ApplyCollisionFilter();
 
 	const physx::PxTransform pose = Conversion::ToPxTransform(*m_transform);
 

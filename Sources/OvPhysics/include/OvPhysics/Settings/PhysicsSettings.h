@@ -10,6 +10,8 @@
 
 #include <OvMaths/FVector3.h>
 
+#include <OvPhysics/Settings/CollisionMatrix.h>
+
 namespace OvPhysics::Settings
 {
 	/**
@@ -18,6 +20,11 @@ namespace OvPhysics::Settings
 	struct PhysicsSettings
 	{
 		OvMaths::FVector3 gravity = { 0.0f, -9.81f, 0.f };
+
+		/**
+		* Defines which collision layers interact with each other
+		*/
+		CollisionMatrix collisionMatrix;
 
 		/**
 		* Duration of a single simulation step (in seconds). The physics always steps with this

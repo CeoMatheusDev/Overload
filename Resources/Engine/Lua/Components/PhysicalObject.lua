@@ -94,3 +94,11 @@ function PhysicalObject:GetCollisionMode() end
 --- Defines if the physical object should be kinematic or not
 ---@param kinematic boolean
 function PhysicalObject:SetKinematic(kinematic) end
+
+--- Returns the collision layer of the physical object (0 to 31)
+---@return integer
+function PhysicalObject:GetLayer() end
+
+--- Defines the collision layer of the physical object (0 to 31)
+---@param layer integer
+function PhysicalObject:SetLayer(layer) end

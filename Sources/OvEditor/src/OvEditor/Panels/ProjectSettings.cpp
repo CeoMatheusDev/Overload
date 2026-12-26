@@ -56,6 +56,34 @@ OvEditor::Panels::ProjectSettings::ProjectSettings(const std::string & p_title, 
 		columns.widths[0] = 125 * OVUI_SCALE;
 
 		GUIDrawer::DrawScalar<float>(columns, "Gravity", GenerateGatherer<float>("gravity"), GenerateProvider<float>("gravity"), 0.1f, GUIDrawer::_MIN_FLOAT, GUIDrawer::_MAX_FLOAT);
+		GUIDrawer::DrawScalar<int>(columns, "Steps per second", GenerateGatherer<int>("physics_frequency"), GenerateProvider<int>("physics_frequency"), 1, 1, 1000);
+
+		/* Collision layers, edited one layer at a time to keep the matrix compact */
+		auto& collisionRoot = root.CreateWidget<Layout::GroupCollapsable>("Collision Matrix");
+		auto& collisionColumns = collisionRoot.CreateWidget<Layout::Columns<2>>();
+		collisionColumns.widths[0] = 125 * OVUI_SCALE;
+
+		GUIDrawer::CreateTitle(collisionColumns, "Edited layer");
+		auto& layerSelector = collisionColumns.CreateWidget<OvUI::Widgets::Selection::ComboBox>(m_editedLayer);
+		for (std::uint32_t layer = 0; layer < OvPhysics::Settings::CollisionMatrix::kMaxLayers; ++layer)
+			layerSelector.choices.emplace(static_cast<int>(layer), "Layer " + std::to_string(layer));
+		layerSelector.ValueChangedEvent += [this](int p_choice)
+		{
+			m_editedLayer = p_choice;
+		};
+
+		for (std::uint32_t layer = 0; layer < OvPhysics::Settings::CollisionMatrix::kMaxLayers; ++layer)
+		{
+			GUIDrawer::DrawBoolean(collisionColumns, "Layer " + std::to_string(layer),
+				[this, layer]
+				{
+					return GetCollisionMatrix().IsCollisionEnabled(static_cast<std::uint32_t>(m_editedLayer), layer);
+				},
+				[this, layer](bool p_value)
+				{
+					SetLayerCollision(static_cast<std::uint32_t>(m_editedLayer), layer, p_value);
+				});
+		}
 	}
 
 	{
@@ -109,4 +137,21 @@ OvEditor::Panels::ProjectSettings::ProjectSettings(const std::string & p_title, 
 
 		GUIDrawer::DrawScene(columns, "Start scene", GenerateGatherer<std::string>("start_scene"), GenerateProvider<std::string>("start_scene"));
 	}
+}
+
+OvPhysics::Settings::CollisionMatrix OvEditor::Panels::ProjectSettings::GetCollisionMatrix() const
+{
+	return OvPhysics::Settings::CollisionMatrix::FromString(
+		m_projectFile.GetOrDefault<std::string>("collision_matrix", OvPhysics::Settings::CollisionMatrix{}.ToString())
+	);
+}
+
+void OvEditor::Panels::ProjectSettings::SetLayerCollision(std::uint32_t p_layerA, std::uint32_t p_layerB, bool p_enabled)
+{
+	OvPhysics::Settings::CollisionMatrix collisionMatrix = GetCollisionMatrix();
+	collisionMatrix.SetCollisionEnabled(p_layerA, p_layerB, p_enabled);
+
+	/* Projects created before the collision layers do not have the key yet */
+	if (!m_projectFile.Set<std::string>("collision_matrix", collisionMatrix.ToString()))
+		m_projectFile.Add<std::string>("collision_matrix", collisionMatrix.ToString());
 }

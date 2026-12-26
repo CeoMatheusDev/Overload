@@ -226,6 +226,7 @@ void OvEditor::Core::Context::ResetProjectSettings()
 {
 	projectSettings.RemoveAll();
 	projectSettings.Add<float>("gravity", -9.81f);
+	projectSettings.Add<int>("physics_frequency", 60);
 	projectSettings.Add<int>("x_resolution", 1280);
 	projectSettings.Add<int>("y_resolution", 720);
 	projectSettings.Add<bool>("fullscreen", false);
@@ -237,12 +238,14 @@ void OvEditor::Core::Context::ResetProjectSettings()
 	projectSettings.Add<int>("samples", 4);
 	projectSettings.Add<int>("build_type", 0);
 	projectSettings.Add<std::string>("window_icon", "");
+	projectSettings.Add<std::string>("collision_matrix", OvPhysics::Settings::CollisionMatrix{}.ToString());
 }
 
 bool OvEditor::Core::Context::IsProjectSettingsIntegrityVerified()
 {
 	return
 		projectSettings.IsKeyExisting("gravity") &&
+		projectSettings.IsKeyExisting("physics_frequency") &&
 		projectSettings.IsKeyExisting("x_resolution") &&
 		projectSettings.IsKeyExisting("y_resolution") &&
 		projectSettings.IsKeyExisting("fullscreen") &&
@@ -253,10 +256,18 @@ bool OvEditor::Core::Context::IsProjectSettingsIntegrityVerified()
 		projectSettings.IsKeyExisting("multisampling") &&
 		projectSettings.IsKeyExisting("samples") &&
 		projectSettings.IsKeyExisting("build_type") &&
-		projectSettings.IsKeyExisting("window_icon");
+		projectSettings.IsKeyExisting("window_icon") &&
+		projectSettings.IsKeyExisting("collision_matrix");
 }
 
 void OvEditor::Core::Context::ApplyProjectSettings()
 {
 	physicsEngine->SetGravity({ 0.0f, projectSettings.Get<float>("gravity"), 0.0f });
+
+	const int physicsFrequency = projectSettings.GetOrDefault<int>("physics_frequency", 60);
+	physicsEngine->SetFixedTimeStep(1.0f / static_cast<float>(physicsFrequency > 0 ? physicsFrequency : 60));
+
+	physicsEngine->SetCollisionMatrix(OvPhysics::Settings::CollisionMatrix::FromString(
+		projectSettings.GetOrDefault<std::string>("collision_matrix", OvPhysics::Settings::CollisionMatrix{}.ToString())
+	));
 }

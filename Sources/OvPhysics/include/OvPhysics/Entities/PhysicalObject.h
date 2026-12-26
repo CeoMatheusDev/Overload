@@ -7,10 +7,12 @@
 #pragma once
 
 #include <any>
+#include <cstdint>
 
 #include <OvMaths/FTransform.h>
 #include <OvTools/Eventing/Event.h>
 #include <OvPhysics/Settings/BodySettings.h>
+#include <OvPhysics/Settings/CollisionMatrix.h>
 
 namespace OvPhysics::Core { class PhysicsEngine; }
 
@@ -150,6 +152,11 @@ namespace OvPhysics::Entities
 		EActivationState GetActivationState() const;
 
 		/**
+		* Returns the collision layer of the physical object
+		*/
+		std::uint32_t GetLayer() const;
+
+		/**
 		* Returns a reference to the transform of the physical object
 		*/
 		OvMaths::FTransform& GetTransform();
@@ -221,6 +228,12 @@ namespace OvPhysics::Entities
 		void SetActivationState(EActivationState p_activationState);
 
 		/**
+		* Defines the collision layer of the physical object
+		* @param p_layer
+		*/
+		void SetLayer(std::uint32_t p_layer);
+
+		/**
 		* Defines if the physical object should be enabled or not
 		* @param p_enabled
 		*/
@@ -263,6 +276,11 @@ namespace OvPhysics::Entities
 		*/
 		virtual void SetLocalScaling(const OvMaths::FVector3& p_scaling);
 
+		/**
+		* Applies the collision layer of the physical object (and the collision matrix) to its shape
+		*/
+		void ApplyCollisionFilter();
+
 		void Consider();
 		void Unconsider();
 
@@ -300,6 +318,7 @@ namespace OvPhysics::Entities
 		bool						m_enabled = true;
 		bool						m_considered = false;
 		bool						m_destroying = false;
+		std::uint32_t				m_layer = 0;
 		ECollisionDetectionMode		m_collisionMode = ECollisionDetectionMode::DISCRETE;
 		EActivationState			m_activationState = EActivationState::ALWAYS_ACTIVE;
 		OvMaths::FVector3			m_linearFactor = OvMaths::FVector3::One;
@@ -319,6 +338,7 @@ namespace OvPhysics::Entities
 
 		/* PhysX relatives */
 		static physx::PxPhysics* s_physics;
+		static Settings::CollisionMatrix s_collisionMatrix;
 		physx::PxRigidActor* m_actor = nullptr;
 		physx::PxRigidDynamic* m_body = nullptr;
 		physx::PxShape* m_shape = nullptr;

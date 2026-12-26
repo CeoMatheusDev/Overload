@@ -67,6 +67,12 @@ namespace OvPhysics::Core
 		*/
 		float GetFixedTimeStep() const;
 
+		/**
+		* Defines the fixed duration (in seconds) of a single simulation step
+		* @param p_fixedTimeStep
+		*/
+		void SetFixedTimeStep(float p_fixedTimeStep);
+
 		/* Casts a ray against all Physical Object in the Scene and returns information on what was hit
 		 * @param p_origin
 		 * @param p_end
@@ -83,6 +89,34 @@ namespace OvPhysics::Core
 		* Returns the current world gravity
 		*/
 		OvMaths::FVector3 GetGravity() const;
+
+		/**
+		* Defines which collision layers interact with each other and refilters the objects
+		* already in the scene
+		* @param p_collisionMatrix
+		*/
+		void SetCollisionMatrix(const Settings::CollisionMatrix& p_collisionMatrix);
+
+		/**
+		* Returns the current collision matrix
+		*/
+		const Settings::CollisionMatrix& GetCollisionMatrix() const;
+
+		/**
+		* Defines if two collision layers should interact and refilters the objects already in
+		* the scene
+		* @param p_layerA
+		* @param p_layerB
+		* @param p_enabled
+		*/
+		void SetLayerCollision(std::uint32_t p_layerA, std::uint32_t p_layerB, bool p_enabled);
+
+		/**
+		* Returns true if two collision layers interact
+		* @param p_layerA
+		* @param p_layerB
+		*/
+		bool IsLayerCollisionEnabled(std::uint32_t p_layerA, std::uint32_t p_layerB) const;
 
 		/* PxSimulationEventCallback */
 		void onConstraintBreak(physx::PxConstraintInfo* p_constraints, physx::PxU32 p_count) override;
@@ -107,6 +141,12 @@ namespace OvPhysics::Core
 		Entities::PhysicalObject* FindPhysicalObject(physx::PxActor* p_actor) const;
 
 		void TriggerStayEvents();
+
+		/**
+		* Reapplies the collision filters of every physical object and forces PhysX to re-filter
+		* the pairs they are part of
+		*/
+		void RefilterPhysicalObjects();
 
 		/**
 		* Removes every pending trigger contact involving the given physical object
@@ -140,6 +180,9 @@ namespace OvPhysics::Core
 		std::map<std::pair<std::uintptr_t, std::uintptr_t>, TriggerContact> m_triggerEvents;
 		std::vector<std::reference_wrapper<Entities::PhysicalObject>> m_physicalObjects;
 		std::uint32_t m_currentFrame = 0;
+
+		/* Collision layers */
+		Settings::CollisionMatrix m_collisionMatrix;
 
 		/* Fixed time step simulation */
 		float m_fixedTimeStep = 1.0f / 60.0f;

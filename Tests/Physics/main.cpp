@@ -173,6 +173,12 @@ int main()
 
 		Check(engine.Update(0.5f) == 8, "a 0.5s frame is capped to maxSubSteps (8)");
 
+		/* The frequency can be changed at runtime (project settings) */
+		engine.SetFixedTimeStep(1.0f / 30.0f);
+		Check(engine.Update(1.0f / 30.0f) == 1, "the fixed time step can be changed at runtime");
+		Check(engine.Update(1.0f / 60.0f) == 0, "half a step of the new frequency does not simulate anything");
+		engine.SetFixedTimeStep(kStep);
+
 		/* Frame rate independence: the same total time must give the same result */
 		auto simulateFall = [&engine](const std::string& p_label, float p_frameTime, int p_frameCount)
 		{
@@ -220,6 +226,94 @@ int main()
 		Check(NearlyEqual(startY, 10.0f), "the child starts at the world position of its parent");
 		Check(endY < startY && endY > 9.5f, "the child falls from its world position");
 		Check(NearlyEqual(localY, endY - 10.0f, 0.01f), "the local position stays relative to the parent");
+	}
+
+	/* ---------------------------------------------------------------- 7. collision layers */
+	std::cout << "\ncollision layers\n";
+	{
+		using OvPhysics::Settings::CollisionMatrix;
+
+		CollisionMatrix matrix;
+		Check(matrix.IsCollisionEnabled(0, 0) && matrix.IsCollisionEnabled(3, 17), "the default matrix lets every layer collide");
+
+		matrix.SetCollisionEnabled(1, 2, false);
+		Check(!matrix.IsCollisionEnabled(1, 2) && !matrix.IsCollisionEnabled(2, 1), "the matrix is symmetric");
+
+		Check(CollisionMatrix::FromString(matrix.ToString()) == matrix, "the matrix survives a serialization round trip");
+		Check(CollisionMatrix::FromString("not a matrix") == CollisionMatrix{}, "an invalid matrix falls back to the default one");
+
+		/* Layer 1 is a floor, layer 4 has been disabled against it before any body exists */
+		FTransform floorTransform(FVector3(300.0f, 0.0f, 0.0f));
+		Entities::PhysicalBox floorBox(floorTransform, FVector3(1.0f, 0.1f, 1.0f));
+		floorBox.SetMass(0.0f);
+		floorBox.SetLayer(1);
+
+		engine.SetLayerCollision(1, 2, false);
+		engine.SetLayerCollision(1, 4, false);
+
+		FTransform fallThroughTransform(FVector3(300.0f, 3.0f, 0.0f));
+		Entities::PhysicalBox fallThrough(fallThroughTransform, FVector3(0.1f, 0.1f, 0.1f));
+		fallThrough.SetLayer(2);
+
+		for (int i = 0; i < 120; ++i)
+			engine.Update(kStep);
+
+		Check(fallThrough.GetTransform().GetWorldPosition().y < 0.0f, "a body falls through a layer it does not collide with");
+
+		/* Layer 2 is enabled again: a new body has to land on the floor */
+		engine.SetLayerCollision(1, 2, true);
+
+		FTransform landingTransform(FVector3(300.0f, 3.0f, 0.0f));
+		Entities::PhysicalBox landing(landingTransform, FVector3(0.1f, 0.1f, 0.1f));
+		landing.SetLayer(2);
+
+		for (int i = 0; i < 120; ++i)
+			engine.Update(kStep);
+
+		const float landingY = landing.GetTransform().GetWorldPosition().y;
+		std::cout << "  resting y=" << landingY << "\n";
+
+		Check(landingY > 0.15f, "a body lands on a layer it collides with");
+
+		/* Changing the layer of a resting body has to update the pair immediately */
+		landing.SetLayer(4);
+
+		for (int i = 0; i < 60; ++i)
+			engine.Update(kStep);
+
+		Check(landing.GetTransform().GetWorldPosition().y < 0.0f, "changing the layer at runtime updates the collisions");
+
+		/* Raycasts are not affected by the collision layers */
+		auto floorHit = engine.Raycast({ 300.0f, 5.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, 20.0f);
+		Check(floorHit.has_value() && floorHit->FirstResultObject == &floorBox, "raycasts still hit every layer");
+
+		/* Triggers respect the layers as well */
+		FTransform layerTriggerTransform(FVector3(400.0f, 0.0f, 0.0f));
+		Entities::PhysicalBox layerTrigger(layerTriggerTransform, FVector3(1.0f, 1.0f, 1.0f));
+		layerTrigger.SetMass(0.0f);
+		layerTrigger.SetTrigger(true);
+		layerTrigger.SetLayer(5);
+
+		int layerTriggerStarts = 0;
+		layerTrigger.TriggerStartEvent += [&layerTriggerStarts](Entities::PhysicalObject&) { ++layerTriggerStarts; };
+
+		FTransform layerVisitorTransform(FVector3(400.0f, 0.0f, 0.0f));
+		Entities::PhysicalBox layerVisitor(layerVisitorTransform, FVector3(0.2f, 0.2f, 0.2f));
+		layerVisitor.SetLayer(6);
+
+		engine.SetLayerCollision(5, 6, false);
+
+		for (int i = 0; i < 5; ++i)
+			engine.Update(kStep);
+
+		Check(layerTriggerStarts == 0, "a trigger ignores a layer it does not collide with");
+
+		engine.SetLayerCollision(5, 6, true);
+
+		for (int i = 0; i < 5; ++i)
+			engine.Update(kStep);
+
+		Check(layerTriggerStarts == 1, "a trigger detects a layer it collides with");
 	}
 
 	/* ---------------------------------------------------------------- 5b. hit limit */

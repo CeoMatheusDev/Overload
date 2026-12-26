@@ -123,6 +123,7 @@ SOURCES=(
 	"${ROOT}/Sources/OvPhysics/src/OvPhysics/Entities/PhysicalCapsule.cpp"
 	"${ROOT}/Sources/OvPhysics/src/OvPhysics/Entities/PhysicalObject.cpp"
 	"${ROOT}/Sources/OvPhysics/src/OvPhysics/Entities/PhysicalSphere.cpp"
+	"${ROOT}/Sources/OvPhysics/src/OvPhysics/Settings/CollisionMatrix.cpp"
 	"${ROOT}/Sources/OvPhysics/src/OvPhysics/Tools/Conversion.cpp"
 	"${ROOT}/Sources/OvMaths/src/OvMaths/FMatrix3.cpp"
 	"${ROOT}/Sources/OvMaths/src/OvMaths/FMatrix4.cpp"

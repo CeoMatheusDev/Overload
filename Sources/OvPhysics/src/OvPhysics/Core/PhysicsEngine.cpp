@@ -58,6 +58,7 @@ namespace
 }
 
 OvPhysics::Core::PhysicsEngine::PhysicsEngine(const Settings::PhysicsSettings & p_settings) :
+	m_collisionMatrix(p_settings.collisionMatrix),
 	m_fixedTimeStep(p_settings.fixedTimeStep > 0.0f ? p_settings.fixedTimeStep : (1.0f / 60.0f)),
 	m_maxSubSteps(std::max<std::uint32_t>(p_settings.maxSubSteps, 1))
 {
@@ -100,6 +101,7 @@ OvPhysics::Core::PhysicsEngine::PhysicsEngine(const Settings::PhysicsSettings & 
 	}
 
 	PhysicalObject::s_physics = m_physics;
+	PhysicalObject::s_collisionMatrix = m_collisionMatrix;
 
 	ListenToPhysicalObjects();
 }
@@ -107,6 +109,7 @@ OvPhysics::Core::PhysicsEngine::PhysicsEngine(const Settings::PhysicsSettings & 
 OvPhysics::Core::PhysicsEngine::~PhysicsEngine()
 {
 	PhysicalObject::s_physics = nullptr;
+	PhysicalObject::s_collisionMatrix = Settings::CollisionMatrix{};
 
 	if (m_scene)
 	{
@@ -192,6 +195,15 @@ float OvPhysics::Core::PhysicsEngine::GetFixedTimeStep() const
 	return m_fixedTimeStep;
 }
 
+void OvPhysics::Core::PhysicsEngine::SetFixedTimeStep(float p_fixedTimeStep)
+{
+	if (p_fixedTimeStep <= 0.0f)
+		return;
+
+	m_fixedTimeStep = p_fixedTimeStep;
+	m_accumulator = 0.0f;
+}
+
 std::optional<RaycastHit> OvPhysics::Core::PhysicsEngine::Raycast(OvMaths::FVector3 p_origin, OvMaths::FVector3 p_direction, float p_distance)
 {
 	if (!m_scene)
@@ -261,6 +273,49 @@ void OvPhysics::Core::PhysicsEngine::SetGravity(const OvMaths::FVector3 & p_grav
 OvMaths::FVector3 OvPhysics::Core::PhysicsEngine::GetGravity() const
 {
 	return m_scene ? Conversion::ToOvVector3(m_scene->getGravity()) : OvMaths::FVector3::Zero;
+}
+
+void OvPhysics::Core::PhysicsEngine::SetCollisionMatrix(const Settings::CollisionMatrix& p_collisionMatrix)
+{
+	if (m_collisionMatrix == p_collisionMatrix)
+		return;
+
+	m_collisionMatrix = p_collisionMatrix;
+	RefilterPhysicalObjects();
+}
+
+const OvPhysics::Settings::CollisionMatrix& OvPhysics::Core::PhysicsEngine::GetCollisionMatrix() const
+{
+	return m_collisionMatrix;
+}
+
+void OvPhysics::Core::PhysicsEngine::SetLayerCollision(std::uint32_t p_layerA, std::uint32_t p_layerB, bool p_enabled)
+{
+	Settings::CollisionMatrix collisionMatrix = m_collisionMatrix;
+	collisionMatrix.SetCollisionEnabled(p_layerA, p_layerB, p_enabled);
+	SetCollisionMatrix(collisionMatrix);
+}
+
+bool OvPhysics::Core::PhysicsEngine::IsLayerCollisionEnabled(std::uint32_t p_layerA, std::uint32_t p_layerB) const
+{
+	return m_collisionMatrix.IsCollisionEnabled(p_layerA, p_layerB);
+}
+
+void OvPhysics::Core::PhysicsEngine::RefilterPhysicalObjects()
+{
+	/* Objects read the matrix through PhysicalObject::s_collisionMatrix */
+	PhysicalObject::s_collisionMatrix = m_collisionMatrix;
+
+	for (auto& physicalObject : m_physicalObjects)
+	{
+		PhysicalObject& object = physicalObject.get();
+
+		object.ApplyCollisionFilter();
+
+		/* PhysX only updates the pairs of the actors that are part of the scene */
+		if (m_scene && object.m_actor && object.m_considered)
+			m_scene->resetFiltering(*object.m_actor);
+	}
 }
 
 void OvPhysics::Core::PhysicsEngine::ListenToPhysicalObjects()
@@ -510,10 +565,19 @@ physx::PxFilterFlags OvPhysics::Core::PhysicsEngine::SimulationFilterShader
 	physx::PxFilterObjectAttributes p_attributes1, physx::PxFilterData p_filterData1,
 	physx::PxPairFlags& p_pairFlags, const void* p_constantBlock, physx::PxU32 p_constantBlockSize)
 {
-	PX_UNUSED(p_filterData0);
-	PX_UNUSED(p_filterData1);
 	PX_UNUSED(p_constantBlock);
 	PX_UNUSED(p_constantBlockSize);
+
+	/*
+	* Collision layers. Every shape stores its layer as a single bit in word0 and the mask of
+	* the layers it may interact with in word1 (see PhysicalObject::ApplyCollisionFilter).
+	* A pair is only allowed when both shapes accept the layer of the other one.
+	*/
+	if ((p_filterData0.word0 & p_filterData1.word1) == 0 || (p_filterData1.word0 & p_filterData0.word1) == 0)
+	{
+		p_pairFlags = physx::PxPairFlags();
+		return physx::PxFilterFlag::eSUPPRESS;
+	}
 
 	/* Triggers are reported through onTrigger */
 	if (physx::PxFilterObjectIsTrigger(p_attributes0) || physx::PxFilterObjectIsTrigger(p_attributes1))
