@@ -1,0 +1,25 @@
+[submodule "JoltPhysics"]
+	path = Dependencies/JoltPhysics
+	url = https://github.com/jrouwe/JoltPhysics.git
+	shallow = true
+	branch = master
+[submodule "PhysX"]
+	path = Dependencies/PhysX
+	url = https://github.com/NVIDIA-Omniverse/PhysX.git
+	shallow = true
+	branch = release/110.3
+[submodule "SDL3"]
+	path = Dependencies/SDL3
+	url = https://github.com/libsdl-org/SDL.git
+	shallow = true
+	branch = main
+[submodule "Vulkan-Headers"]
+	path = Dependencies/Vulkan-Headers
+	url = https://github.com/KhronosGroup/Vulkan-Headers.git
+	shallow = true
+	branch = main
+[submodule "Vulkan-Loader"]
+	path = Dependencies/Vulkan-Loader
+	url = https://github.com/KhronosGroup/Vulkan-Loader.git
+	shallow = true
+	branch = main

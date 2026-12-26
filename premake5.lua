@@ -57,6 +57,7 @@ group "Dependencies"
 	include "Dependencies/assimp"
 	include "Dependencies/glfw"
 	include "Dependencies/bullet3"
+	include "Dependencies/JoltPhysicsProject"
 	include "Dependencies/baregl"
 group ""
 

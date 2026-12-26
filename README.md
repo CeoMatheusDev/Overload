@@ -76,7 +76,7 @@ In a rush? [Get the latest release](https://github.com/Overload-Technologies/Ove
 ## Building From Sources
 ### Windows (MSVC)
 ```powershell
-git clone https://github.com/Overload-Technologies/Overload
+git clone --recurse-submodules https://github.com/Overload-Technologies/Overload
 cd Overload
 .\gen_proj.bat vs2022 # generate project files for Visual Studio 2022
 .\Overload.sln # Open the solution in Visual Studio
@@ -88,7 +88,7 @@ cd Overload
 
 ### Linux (Clang)
 ```bash
-git clone https://github.com/Overload-Technologies/Overload
+git clone --recurse-submodules https://github.com/Overload-Technologies/Overload
 cd Overload
 ./gen_proj.sh gmake # generate project files for Makefile
 make -j$(nproc) # build the project using all available CPU cores

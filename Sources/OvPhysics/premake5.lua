@@ -18,6 +18,9 @@ project "OvPhysics"
 		-- Dependencies
 		dependdir .. "bullet3/",
 		dependdir .. "bullet3/bullet",
+		dependdir .. "JoltPhysics/",
+		dependdir .. "PhysX/physx/include",
+		dependdir .. "PhysX/physx/source/common/include",
 
 		-- Overload SDK
 		"%{wks.location}/Sources/OvDebug/include",
@@ -27,6 +30,8 @@ project "OvPhysics"
 		-- Current Project
 		"include"
 	}
+
+	links { "Jolt" }
 
 	filter { "configurations:Debug" }
 		defines { "DEBUG", "_DEBUG" }
