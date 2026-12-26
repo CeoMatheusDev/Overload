@@ -12,8 +12,10 @@
 
 #include <OvMaths/FTransform.h>
 #include <OvTools/Eventing/Event.h>
+#include <OvPhysics/Entities/ContactInfo.h>
 #include <OvPhysics/Settings/BodySettings.h>
 #include <OvPhysics/Settings/CollisionMatrix.h>
+#include <OvPhysics/Settings/ShapeSettings.h>
 
 namespace OvPhysics::Core { class PhysicsEngine; }
 
@@ -259,6 +261,49 @@ namespace OvPhysics::Entities
 		*/
 		template <typename T> void	SetUserData(T p_data)	{ m_userData = p_data; }
 
+		/**
+		* Adds an additional shape to the physical object (Compound collider).
+		* The shape of the component (Box, Sphere, ...) remains the main shape of the object.
+		* Returns the id of the new shape (0 means that the shape could not be created).
+		* @param p_shapeSettings
+		*/
+		std::uint32_t AddShape(const Settings::ShapeSettings& p_shapeSettings);
+
+		/**
+		* Removes an additional shape of the physical object
+		* @param p_shapeId
+		*/
+		void RemoveShape(std::uint32_t p_shapeId);
+
+		/**
+		* Defines the settings of an additional shape of the physical object
+		* @param p_shapeId
+		* @param p_shapeSettings
+		*/
+		void SetShape(std::uint32_t p_shapeId, const Settings::ShapeSettings& p_shapeSettings);
+
+		/**
+		* Returns true if the physical object owns an additional shape with the given id
+		* @param p_shapeId
+		*/
+		bool HasShape(std::uint32_t p_shapeId) const;
+
+		/**
+		* Returns the settings of an additional shape (nullptr if the shape does not exist)
+		* @param p_shapeId
+		*/
+		const Settings::ShapeSettings* GetShape(std::uint32_t p_shapeId) const;
+
+		/**
+		* Returns the ids of the additional shapes of the physical object
+		*/
+		std::vector<std::uint32_t> GetShapeIds() const;
+
+		/**
+		* Returns the amount of shapes of the physical object (Main shape included)
+		*/
+		std::uint32_t GetShapeCount() const;
+
 	protected:
 		void Init();
 		void RecreateBody();
@@ -285,6 +330,7 @@ namespace OvPhysics::Entities
 		* Triangle meshes for instance are only supported as static geometry by PhysX.
 		*/
 		virtual bool SupportsDynamicSimulation() const;
+
 
 		/* Internal */
 		void CreateBody(const Settings::BodySettings& p_bodySettings);
@@ -320,6 +366,21 @@ namespace OvPhysics::Entities
 		friend class Joint;
 		void RegisterJoint(Joint& p_joint);
 		void UnregisterJoint(Joint& p_joint);
+
+		/* Compound shapes */
+		struct ExtraShape
+		{
+			std::uint32_t id = 0;
+			Settings::ShapeSettings settings;
+			physx::PxShape* shape = nullptr;
+		};
+
+		physx::PxShape* CreateExtraShape(const Settings::ShapeSettings& p_shapeSettings) const;
+		void ApplyExtraShapeGeometry(physx::PxShape& p_shape, const Settings::ShapeSettings& p_shapeSettings) const;
+		void ApplyShapeFilter(physx::PxShape& p_shape) const;
+		void ApplyShapeFlags(physx::PxShape& p_shape) const;
+		void AttachExtraShapes();
+		void UpdateExtraShapes();
 		void					UpdatePhysicsTransform();
 		void					UpdateFTransform();
 
@@ -327,6 +388,11 @@ namespace OvPhysics::Entities
 		OvTools::Eventing::Event<PhysicalObject&>			CollisionStartEvent;
 		OvTools::Eventing::Event<PhysicalObject&>			CollisionStayEvent;
 		OvTools::Eventing::Event<PhysicalObject&>			CollisionStopEvent;
+
+		/* Same events as above, with the details of the contact (Point, normal and impulse) */
+		OvTools::Eventing::Event<PhysicalObject&, const ContactInfo&>	ContactStartEvent;
+		OvTools::Eventing::Event<PhysicalObject&, const ContactInfo&>	ContactStayEvent;
+		OvTools::Eventing::Event<PhysicalObject&, const ContactInfo&>	ContactStopEvent;
 
 		OvTools::Eventing::Event<PhysicalObject&>			TriggerStartEvent;
 		OvTools::Eventing::Event<PhysicalObject&>			TriggerStayEvent;
@@ -361,6 +427,8 @@ namespace OvPhysics::Entities
 
 	protected:
 		std::vector<Joint*>			m_joints;
+		std::vector<ExtraShape>		m_extraShapes;
+		std::uint32_t				m_nextShapeId = 1;
 
 		OvMaths::FVector3			m_scale = OvMaths::FVector3::One;
 

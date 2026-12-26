@@ -329,6 +329,30 @@ namespace OvCore::ECS
 		void OnCollisionExit(Components::CPhysicalObject& p_otherObject);
 
 		/**
+		* Called when the actor enter in collision with another physical object
+		* (Provides the contact point, normal and impulse)
+		* @param p_otherObject
+		* @param p_contact
+		*/
+		void OnContactEnter(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact);
+
+		/**
+		* Called when the actor is in collision with another physical object
+		* (Provides the contact point, normal and impulse)
+		* @param p_otherObject
+		* @param p_contact
+		*/
+		void OnContactStay(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact);
+
+		/**
+		* Called when the actor exit from collision with another physical object
+		* (Provides the last known contact point, normal and impulse)
+		* @param p_otherObject
+		* @param p_contact
+		*/
+		void OnContactExit(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact);
+
+		/**
 		* Called when the actor enter in trigger with another physical object
 		* @param p_otherObject
 		*/

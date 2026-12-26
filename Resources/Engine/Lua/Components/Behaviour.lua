@@ -34,15 +34,18 @@ function Behaviour:OnLateUpdate(deltaTime) end
 
 --- Called when the owner starts colliding with another physical object
 ---@param collideWith PhysicalObject
-function Behaviour:OnCollisionEnter(collideWith) end
+---@param contact Contact Contact point, normal and impulse
+function Behaviour:OnCollisionEnter(collideWith, contact) end
 
 --- Called every frame while the owner is colliding with another physical object
 ---@param collideWith PhysicalObject
-function Behaviour:OnCollisionStay(collideWith) end
+---@param contact Contact Contact point, normal and impulse
+function Behaviour:OnCollisionStay(collideWith, contact) end
 
 --- Called when the owner stops colliding with another physical object
 ---@param collideWith PhysicalObject
-function Behaviour:OnCollisionExit(collideWith) end
+---@param contact Contact Last known contact point, normal and impulse
+function Behaviour:OnCollisionExit(collideWith, contact) end
 
 --- Called when the owner enters a trigger volume
 ---@param triggeredBy PhysicalObject

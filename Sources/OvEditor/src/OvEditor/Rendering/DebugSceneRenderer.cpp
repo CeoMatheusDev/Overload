@@ -699,6 +699,54 @@ protected:
 				false
 			);
 		}
+
+		/* Draw the additional shapes of a compound collider (In a distinct color) */
+		if (auto physicalObject = p_actor.GetComponent<OvCore::ECS::Components::CPhysicalObject>(); physicalObject)
+		{
+			const OvMaths::FVector3 actorPosition = p_actor.transform.GetWorldPosition();
+			const OvMaths::FQuaternion actorRotation = p_actor.transform.GetWorldRotation();
+			const OvMaths::FVector3 actorScale = p_actor.transform.GetWorldScale();
+			const OvMaths::FVector3 compoundColor{ 1.f, 0.5f, 0.f };
+
+			for (const std::uint32_t shapeId : physicalObject->GetShapeIds())
+			{
+				const OvPhysics::Settings::ShapeSettings* shapeSettings = physicalObject->GetShape(shapeId);
+
+				if (!shapeSettings)
+					continue;
+
+				/* The local pose of a shape is expressed in the space of its owner, and scaled with it */
+				const OvMaths::FVector3 shapePosition = actorPosition + actorRotation * (shapeSettings->position * actorScale);
+				const OvMaths::FQuaternion shapeRotation = actorRotation * shapeSettings->rotation;
+
+				switch (shapeSettings->type)
+				{
+				case OvPhysics::Settings::EShapeType::BOX:
+					m_debugShapeFeature.DrawBox(pso, shapePosition, shapeRotation, shapeSettings->size * actorScale, compoundColor, 1.0f, false);
+					break;
+
+				case OvPhysics::Settings::EShapeType::SPHERE:
+				{
+					const float radiusScale = std::max(std::max(actorScale.x, actorScale.y), actorScale.z);
+					m_debugShapeFeature.DrawSphere(pso, shapePosition, shapeRotation, shapeSettings->radius * radiusScale, compoundColor, 1.0f, false);
+					break;
+				}
+
+				case OvPhysics::Settings::EShapeType::CAPSULE:
+					m_debugShapeFeature.DrawCapsule(
+						pso,
+						shapePosition,
+						shapeRotation,
+						shapeSettings->radius * std::max(actorScale.x, actorScale.z),
+						shapeSettings->height * actorScale.y,
+						compoundColor,
+						1.0f,
+						false
+					);
+					break;
+				}
+			}
+		}
 	}
 
 	void DrawActorJoint(OvCore::ECS::Components::CJoint& p_joint)

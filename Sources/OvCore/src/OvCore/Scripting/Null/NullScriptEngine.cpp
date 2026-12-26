@@ -116,6 +116,21 @@ void OvCore::Scripting::NullScriptEngineBase::OnCollisionExit(OvCore::ECS::Compo
 }
 
 template<>
+void OvCore::Scripting::NullScriptEngineBase::OnContactEnter(OvCore::ECS::Components::Behaviour& p_target, OvCore::ECS::Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact)
+{
+}
+
+template<>
+void OvCore::Scripting::NullScriptEngineBase::OnContactStay(OvCore::ECS::Components::Behaviour& p_target, OvCore::ECS::Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact)
+{
+}
+
+template<>
+void OvCore::Scripting::NullScriptEngineBase::OnContactExit(OvCore::ECS::Components::Behaviour& p_target, OvCore::ECS::Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact)
+{
+}
+
+template<>
 void OvCore::Scripting::NullScriptEngineBase::OnTriggerEnter(OvCore::ECS::Components::Behaviour& p_target, OvCore::ECS::Components::CPhysicalObject& p_otherObject)
 {
 }

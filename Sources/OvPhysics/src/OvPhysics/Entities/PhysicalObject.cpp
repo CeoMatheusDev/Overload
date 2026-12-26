@@ -17,6 +17,48 @@
 using namespace OvPhysics::Tools;
 using namespace OvPhysics::Settings;
 
+namespace
+{
+	/*
+	* Builds the geometry of an additional shape, applying the scale of the physical object so
+	* that compound shapes follow the transform of their owner, just like the main shape does.
+	*/
+	physx::PxGeometryHolder MakeShapeGeometry(const ShapeSettings& p_settings, const OvMaths::FVector3& p_scale)
+	{
+		const float scaleX = std::max(std::abs(p_scale.x), 0.001f);
+		const float scaleY = std::max(std::abs(p_scale.y), 0.001f);
+		const float scaleZ = std::max(std::abs(p_scale.z), 0.001f);
+
+		switch (p_settings.type)
+		{
+		case EShapeType::SPHERE:
+		{
+			const float radiusScale = std::max(scaleX, std::max(scaleY, scaleZ));
+			return physx::PxGeometryHolder(physx::PxSphereGeometry(std::max(p_settings.radius * radiusScale, 0.001f)));
+		}
+
+		case EShapeType::CAPSULE:
+		{
+			const float radiusScale = std::max(scaleX, scaleZ);
+			return physx::PxGeometryHolder(physx::PxCapsuleGeometry
+			(
+				std::max(p_settings.radius * radiusScale, 0.001f),
+				std::max(p_settings.height * 0.5f * scaleY, 0.001f)
+			));
+		}
+
+		case EShapeType::BOX:
+		default:
+			return physx::PxGeometryHolder(physx::PxBoxGeometry
+			(
+				std::max(p_settings.size.x * scaleX, 0.001f),
+				std::max(p_settings.size.y * scaleY, 0.001f),
+				std::max(p_settings.size.z * scaleZ, 0.001f)
+			));
+		}
+	}
+}
+
 physx::PxPhysics* OvPhysics::Entities::PhysicalObject::s_physics = nullptr;
 physx::PxTolerancesScale OvPhysics::Entities::PhysicalObject::s_tolerancesScale;
 OvPhysics::Settings::CollisionMatrix OvPhysics::Entities::PhysicalObject::s_collisionMatrix;
@@ -237,18 +279,26 @@ void OvPhysics::Entities::PhysicalObject::SetTrigger(bool p_trigger)
 	m_trigger = p_trigger;
 
 	if (m_shape)
+		ApplyShapeFlags(*m_shape);
+
+	/* Every shape of a compound collider has to be a trigger */
+	for (ExtraShape& extraShape : m_extraShapes)
+		if (extraShape.shape)
+			ApplyShapeFlags(*extraShape.shape);
+}
+
+void OvPhysics::Entities::PhysicalObject::ApplyShapeFlags(physx::PxShape& p_shape) const
+{
+	/* eSIMULATION_SHAPE and eTRIGGER_SHAPE are mutually exclusive */
+	if (m_trigger)
 	{
-		/* eSIMULATION_SHAPE and eTRIGGER_SHAPE are mutually exclusive */
-		if (p_trigger)
-		{
-			m_shape->setFlag(physx::PxShapeFlag::eSIMULATION_SHAPE, false);
-			m_shape->setFlag(physx::PxShapeFlag::eTRIGGER_SHAPE, true);
-		}
-		else
-		{
-			m_shape->setFlag(physx::PxShapeFlag::eTRIGGER_SHAPE, false);
-			m_shape->setFlag(physx::PxShapeFlag::eSIMULATION_SHAPE, true);
-		}
+		p_shape.setFlag(physx::PxShapeFlag::eSIMULATION_SHAPE, false);
+		p_shape.setFlag(physx::PxShapeFlag::eTRIGGER_SHAPE, true);
+	}
+	else
+	{
+		p_shape.setFlag(physx::PxShapeFlag::eTRIGGER_SHAPE, false);
+		p_shape.setFlag(physx::PxShapeFlag::eSIMULATION_SHAPE, true);
 	}
 }
 
@@ -377,6 +427,7 @@ void OvPhysics::Entities::PhysicalObject::SetLocalScaling(const OvMaths::FVector
 	if (m_shape)
 	{
 		UpdateShapeGeometry();
+		UpdateExtraShapes();
 		ApplyInertia();
 	}
 }
@@ -430,9 +481,17 @@ void OvPhysics::Entities::PhysicalObject::ApplyVelocityFactors()
 */
 void OvPhysics::Entities::PhysicalObject::ApplyCollisionFilter()
 {
-	if (!m_shape)
-		return;
+	if (m_shape)
+		ApplyShapeFilter(*m_shape);
 
+	/* Every shape of a compound collider shares the layer of its owner */
+	for (ExtraShape& extraShape : m_extraShapes)
+		if (extraShape.shape)
+			ApplyShapeFilter(*extraShape.shape);
+}
+
+void OvPhysics::Entities::PhysicalObject::ApplyShapeFilter(physx::PxShape& p_shape) const
+{
 	const std::uint32_t layer = std::min(m_layer, Settings::CollisionMatrix::kMaxLayers - 1);
 
 	physx::PxFilterData filterData;
@@ -441,8 +500,188 @@ void OvPhysics::Entities::PhysicalObject::ApplyCollisionFilter()
 	filterData.word2 = 0;
 	filterData.word3 = 0;
 
-	m_shape->setSimulationFilterData(filterData);
-	m_shape->setQueryFilterData(filterData);
+	p_shape.setSimulationFilterData(filterData);
+	p_shape.setQueryFilterData(filterData);
+}
+
+/*
+* Additional shapes are attached to the same rigid actor as the main shape, which is what
+* turns a physical object into a compound collider. They are created from the settings of
+* the shape and keep the actor owning them (Just like the main shape).
+*/
+physx::PxShape* OvPhysics::Entities::PhysicalObject::CreateExtraShape(const Settings::ShapeSettings& p_shapeSettings) const
+{
+	if (!s_physics || !m_material)
+		return nullptr;
+
+	return s_physics->createShape(MakeShapeGeometry(p_shapeSettings, m_scale).any(), *m_material, true);
+}
+
+void OvPhysics::Entities::PhysicalObject::ApplyExtraShapeGeometry(physx::PxShape& p_shape, const Settings::ShapeSettings& p_shapeSettings) const
+{
+	p_shape.setGeometry(MakeShapeGeometry(p_shapeSettings, m_scale).any());
+
+	const OvMaths::FVector3 scaledPosition = OvMaths::FVector3
+	{
+		p_shapeSettings.position.x * m_scale.x,
+		p_shapeSettings.position.y * m_scale.y,
+		p_shapeSettings.position.z * m_scale.z
+	};
+
+	physx::PxQuat rotation = Conversion::ToPxQuaternion(p_shapeSettings.rotation);
+
+	/* The capsules of the engine are aligned along the Y axis, while PhysX aligns them along X */
+	if (p_shapeSettings.type == EShapeType::CAPSULE)
+		rotation = rotation * physx::PxQuat(physx::PxHalfPi, physx::PxVec3(0.0f, 0.0f, 1.0f));
+
+	p_shape.setLocalPose(physx::PxTransform(Conversion::ToPxVector3(scaledPosition), rotation));
+}
+
+void OvPhysics::Entities::PhysicalObject::AttachExtraShapes()
+{
+	if (!m_actor)
+		return;
+
+	for (ExtraShape& extraShape : m_extraShapes)
+	{
+		physx::PxShape* shape = CreateExtraShape(extraShape.settings);
+
+		if (!shape)
+		{
+			OVLOG_WARNING("Failed to create an additional shape for a PhysicalObject");
+			continue;
+		}
+
+		ApplyExtraShapeGeometry(*shape, extraShape.settings);
+		ApplyShapeFilter(*shape);
+		ApplyShapeFlags(*shape);
+
+		shape->userData = this;
+
+		m_actor->attachShape(*shape);
+		shape->release(); // The actor now owns the shape
+
+		extraShape.shape = shape;
+	}
+}
+
+void OvPhysics::Entities::PhysicalObject::UpdateExtraShapes()
+{
+	for (ExtraShape& extraShape : m_extraShapes)
+		if (extraShape.shape)
+			ApplyExtraShapeGeometry(*extraShape.shape, extraShape.settings);
+}
+
+std::uint32_t OvPhysics::Entities::PhysicalObject::AddShape(const Settings::ShapeSettings& p_shapeSettings)
+{
+	const std::uint32_t id = m_nextShapeId++;
+
+	ExtraShape extraShape;
+	extraShape.id = id;
+	extraShape.settings = p_shapeSettings;
+	extraShape.shape = nullptr;
+
+	/* The shape is created right away when the body exists, and attached by AttachExtraShapes
+	 * when the body is (re)created */
+	if (m_actor)
+	{
+		if (physx::PxShape* shape = CreateExtraShape(p_shapeSettings))
+		{
+			ApplyExtraShapeGeometry(*shape, p_shapeSettings);
+			ApplyShapeFilter(*shape);
+			ApplyShapeFlags(*shape);
+			shape->userData = this;
+
+			m_actor->attachShape(*shape);
+			shape->release();
+
+			extraShape.shape = shape;
+
+			ApplyInertia();
+		}
+		else
+		{
+			OVLOG_WARNING("Failed to create an additional shape for a PhysicalObject");
+		}
+	}
+
+	m_extraShapes.push_back(extraShape);
+
+	return id;
+}
+
+void OvPhysics::Entities::PhysicalObject::RemoveShape(std::uint32_t p_shapeId)
+{
+	const auto it = std::find_if(m_extraShapes.begin(), m_extraShapes.end(), [p_shapeId](const ExtraShape& p_shape)
+	{
+		return p_shape.id == p_shapeId;
+	});
+
+	if (it == m_extraShapes.end())
+		return;
+
+	if (m_actor && it->shape)
+		m_actor->detachShape(*it->shape); // The shape is released along with its detached data
+
+	m_extraShapes.erase(it);
+
+	ApplyInertia();
+}
+
+void OvPhysics::Entities::PhysicalObject::SetShape(std::uint32_t p_shapeId, const Settings::ShapeSettings& p_shapeSettings)
+{
+	const auto it = std::find_if(m_extraShapes.begin(), m_extraShapes.end(), [p_shapeId](const ExtraShape& p_shape)
+	{
+		return p_shape.id == p_shapeId;
+	});
+
+	if (it == m_extraShapes.end())
+	{
+		OVLOG_WARNING("Trying to edit an unknown shape of a PhysicalObject");
+		return;
+	}
+
+	it->settings = p_shapeSettings;
+
+	if (it->shape)
+	{
+		ApplyExtraShapeGeometry(*it->shape, p_shapeSettings);
+		ApplyInertia();
+	}
+}
+
+bool OvPhysics::Entities::PhysicalObject::HasShape(std::uint32_t p_shapeId) const
+{
+	return std::any_of(m_extraShapes.begin(), m_extraShapes.end(), [p_shapeId](const ExtraShape& p_shape)
+	{
+		return p_shape.id == p_shapeId;
+	});
+}
+
+const OvPhysics::Settings::ShapeSettings* OvPhysics::Entities::PhysicalObject::GetShape(std::uint32_t p_shapeId) const
+{
+	const auto it = std::find_if(m_extraShapes.begin(), m_extraShapes.end(), [p_shapeId](const ExtraShape& p_shape)
+	{
+		return p_shape.id == p_shapeId;
+	});
+
+	return it == m_extraShapes.end() ? nullptr : &it->settings;
+}
+
+std::vector<std::uint32_t> OvPhysics::Entities::PhysicalObject::GetShapeIds() const
+{
+	std::vector<std::uint32_t> result;
+	result.reserve(m_extraShapes.size());
+
+	for (const ExtraShape& extraShape : m_extraShapes)
+		result.push_back(extraShape.id);
+
+	return result;
+}
+
+std::uint32_t OvPhysics::Entities::PhysicalObject::GetShapeCount() const
+{
+	return static_cast<std::uint32_t>(m_extraShapes.size()) + (m_shape ? 1 : 0);
 }
 
 void OvPhysics::Entities::PhysicalObject::Consider()
@@ -535,6 +774,8 @@ void OvPhysics::Entities::PhysicalObject::CreateBody(const Settings::BodySetting
 		m_shape->release(); // The actor now owns the shape
 	}
 
+	AttachExtraShapes();
+
 	m_actor->userData = this;
 
 	m_linearFactor = p_bodySettings.linearFactor;
@@ -618,11 +859,16 @@ OvPhysics::Settings::BodySettings OvPhysics::Entities::PhysicalObject::DestroyBo
 
 	if (m_actor)
 	{
-		m_actor->release();
+		m_actor->release(); // Releases the main shape and the additional shapes as well
 		m_actor = nullptr;
 	}
 
 	m_body = nullptr;
+	m_shape = nullptr;
+
+	/* The shapes are owned by the actor, so the pointers are only kept for re-creation */
+	for (ExtraShape& extraShape : m_extraShapes)
+		extraShape.shape = nullptr;
 
 	if (m_material)
 	{

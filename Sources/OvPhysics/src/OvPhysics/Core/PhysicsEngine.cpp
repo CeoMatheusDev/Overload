@@ -57,6 +57,121 @@ namespace
 		physx::PxRaycastHit m_batch[kBatchSize];
 		std::vector<physx::PxRaycastHit>& m_hits;
 	};
+
+	/*
+	* PhysX reports the contact points of a pair in the order they have been generated. The
+	* strongest one (The one with the biggest impulse) is the most interesting one to report
+	* to the game, so it is the one exposed through the ContactInfo of both objects.
+	*/
+	/*
+	* Collects every shape found by an overlap query. PhysX would use a fixed size buffer
+	* (PxOverlapBuffer) otherwise, silently dropping the shapes beyond its capacity.
+	*/
+	class OverlapCollector final : public physx::PxOverlapCallback
+	{
+	public:
+		explicit OverlapCollector(std::vector<physx::PxOverlapHit>& p_hits) :
+			physx::PxOverlapCallback(m_batch, kBatchSize),
+			m_hits(p_hits)
+		{
+		}
+
+		physx::PxAgain processTouches(const physx::PxOverlapHit* p_buffer, physx::PxU32 p_nbHits) override
+		{
+			m_hits.insert(m_hits.end(), p_buffer, p_buffer + p_nbHits);
+			return true;
+		}
+
+	private:
+		static constexpr physx::PxU32 kBatchSize = 32;
+
+		physx::PxOverlapHit m_batch[kBatchSize];
+		std::vector<physx::PxOverlapHit>& m_hits;
+	};
+
+	/*
+	* PhysX does not generate pairs between two trigger shapes. The engine therefore queries
+	* the overlaps of every trigger shape and keeps only the trigger shapes of other actors
+	* that share a collision layer with the queried one.
+	*/
+	class TriggerQueryFilter final : public physx::PxQueryFilterCallback
+	{
+	public:
+		TriggerQueryFilter(const physx::PxShape& p_source, const physx::PxRigidActor& p_actor) :
+			m_source(p_source),
+			m_actor(p_actor)
+		{
+		}
+
+		physx::PxQueryHitType::Enum preFilter(const physx::PxFilterData& p_filterData, const physx::PxShape* p_shape, const physx::PxRigidActor* p_actor, physx::PxHitFlags&) override
+		{
+			if (!p_shape || !p_actor || p_shape == std::addressof(m_source) || p_actor == std::addressof(m_actor))
+				return physx::PxQueryHitType::eNONE;
+
+			if (!p_shape->getFlags().isSet(physx::PxShapeFlag::eTRIGGER_SHAPE))
+				return physx::PxQueryHitType::eNONE;
+
+			const physx::PxFilterData otherFilterData = p_shape->getQueryFilterData();
+
+			if ((p_filterData.word0 & otherFilterData.word1) == 0 || (otherFilterData.word0 & p_filterData.word1) == 0)
+				return physx::PxQueryHitType::eNONE;
+
+			return physx::PxQueryHitType::eTOUCH;
+		}
+
+		physx::PxQueryHitType::Enum postFilter(const physx::PxFilterData&, const physx::PxQueryHit&, const physx::PxShape*, const physx::PxRigidActor*) override
+		{
+			return physx::PxQueryHitType::eTOUCH;
+		}
+
+	private:
+		const physx::PxShape& m_source;
+		const physx::PxRigidActor& m_actor;
+	};
+
+	/*
+	* PhysX reports the contact points of a pair in the order they have been generated. The
+	* strongest one (The one with the biggest impulse) is the most interesting one to report
+	* to the game, so it is the one exposed through the ContactInfo of both objects.
+	*/
+	void ExtractContact(const physx::PxContactPair& p_pair, ContactInfo& p_contact0, ContactInfo& p_contact1)
+	{
+		physx::PxContactPairPoint points[8];
+
+		const physx::PxU32 count = p_pair.extractContacts(points, 8);
+
+		if (count == 0)
+			return;
+
+		physx::PxU32 best = 0;
+		float bestImpulse = -1.0f;
+
+		for (physx::PxU32 i = 0; i < count; ++i)
+		{
+			const float impulse = points[i].impulse.magnitudeSquared();
+
+			if (impulse > bestImpulse)
+			{
+				bestImpulse = impulse;
+				best = i;
+			}
+		}
+
+		/* The normal of a contact point goes from the second shape to the first one */
+		const physx::PxVec3 position = points[best].position;
+		const physx::PxVec3 normal = points[best].normal;
+		const physx::PxVec3 impulse = points[best].impulse;
+
+		p_contact0.position = Conversion::ToOvVector3(position);
+		p_contact0.normal = Conversion::ToOvVector3(normal);
+		p_contact0.impulse = Conversion::ToOvVector3(impulse);
+		p_contact0.separation = points[best].separation;
+
+		p_contact1.position = p_contact0.position;
+		p_contact1.normal = -p_contact0.normal;
+		p_contact1.impulse = -p_contact0.impulse;
+		p_contact1.separation = p_contact0.separation;
+	}
 }
 
 OvPhysics::Core::PhysicsEngine::PhysicsEngine(const Settings::PhysicsSettings & p_settings) :
@@ -171,6 +286,9 @@ void OvPhysics::Core::PhysicsEngine::PreUpdate()
 void OvPhysics::Core::PhysicsEngine::PostUpdate()
 {
 	std::for_each(m_physicalObjects.begin(), m_physicalObjects.end(), std::mem_fn(&PhysicalObject::UpdateFTransform));
+
+	/* Trigger/trigger pairs are detected after the simulation, before the stay events */
+	TriggerTriggerEvents();
 
 	TriggerStayEvents();
 }
@@ -448,9 +566,16 @@ PhysicalObject* OvPhysics::Core::PhysicsEngine::FindPhysicalObject(physx::PxActo
 
 void OvPhysics::Core::PhysicsEngine::TriggerStayEvents()
 {
+	std::vector<std::pair<std::uintptr_t, std::uintptr_t>> endedContacts;
+
 	for (auto& [key, contact] : m_triggerEvents)
 	{
-		(void)key;
+		/* A manual contact that has not been found again during this step is over */
+		if (contact.manual && contact.seenFrame != m_currentFrame)
+		{
+			endedContacts.push_back(key);
+			continue;
+		}
 
 		if (contact.lastFrame != m_currentFrame)
 		{
@@ -463,6 +588,125 @@ void OvPhysics::Core::PhysicsEngine::TriggerStayEvents()
 			contact.lastFrame = m_currentFrame;
 		}
 	}
+
+	/* The pairs are removed from the container that is being iterated above, hence the deferral */
+	for (const auto& key : endedContacts)
+	{
+		const auto it = m_triggerEvents.find(key);
+
+		if (it == m_triggerEvents.end())
+			continue;
+
+		TriggerContact& contact = it->second;
+
+		if (contact.first->IsTrigger())
+			contact.first->TriggerStopEvent.Invoke(*contact.second);
+
+		if (contact.second->IsTrigger())
+			contact.second->TriggerStopEvent.Invoke(*contact.first);
+
+		m_triggerEvents.erase(it);
+	}
+}
+
+void OvPhysics::Core::PhysicsEngine::TriggerTriggerEvents()
+{
+	if (!m_scene)
+		return;
+
+	for (const auto& objectReference : m_physicalObjects)
+	{
+		PhysicalObject& object = objectReference.get();
+
+		if (!object.IsTrigger() || !object.IsEnabled())
+			continue;
+
+		physx::PxRigidActor* actor = object.GetActor();
+
+		if (!actor)
+			continue;
+
+		const physx::PxU32 shapeCount = actor->getNbShapes();
+
+		if (shapeCount == 0)
+			continue;
+
+		std::vector<physx::PxShape*> shapes(shapeCount);
+		actor->getShapes(shapes.data(), shapeCount);
+
+		const physx::PxTransform actorPose = actor->getGlobalPose();
+
+		for (physx::PxShape* shape : shapes)
+		{
+			/* Every shape of the trigger is queried, so that compound triggers overlap even if
+			 * only one of their shapes is actually inside the other trigger */
+			if (!shape || !shape->getFlags().isSet(physx::PxShapeFlag::eTRIGGER_SHAPE))
+				continue;
+
+			std::vector<physx::PxOverlapHit> hits;
+			OverlapCollector collector(hits);
+			TriggerQueryFilter queryFilter(*shape, *actor);
+
+			const physx::PxQueryFilterData filterData
+			(
+				shape->getQueryFilterData(),
+				physx::PxQueryFlag::ePREFILTER | physx::PxQueryFlag::eSTATIC | physx::PxQueryFlag::eDYNAMIC
+			);
+
+			m_scene->overlap
+			(
+				shape->getGeometry(),
+				actorPose * shape->getLocalPose(),
+				collector,
+				filterData,
+				&queryFilter
+			);
+
+			for (const physx::PxOverlapHit& hit : hits)
+			{
+				if (!hit.shape)
+					continue;
+
+				PhysicalObject* other = FindPhysicalObject(hit.shape->getActor());
+
+				if (!other || other == std::addressof(object))
+					continue;
+
+				ReportTriggerContact(object, *other, true);
+			}
+		}
+	}
+}
+
+void OvPhysics::Core::PhysicsEngine::ReportTriggerContact(PhysicalObject& p_first, PhysicalObject& p_second, bool p_manual)
+{
+	const std::uintptr_t address0 = reinterpret_cast<std::uintptr_t>(std::addressof(p_first));
+	const std::uintptr_t address1 = reinterpret_cast<std::uintptr_t>(std::addressof(p_second));
+	const auto key = std::make_pair(std::min(address0, address1), std::max(address0, address1));
+
+	TriggerContact& contact = m_triggerEvents[key];
+
+	if (contact.first == nullptr)
+	{
+		contact.first = address0 < address1 ? std::addressof(p_first) : std::addressof(p_second);
+		contact.second = address0 < address1 ? std::addressof(p_second) : std::addressof(p_first);
+		contact.manual = p_manual;
+		contact.lastFrame = m_currentFrame;
+
+		if (p_first.IsTrigger())
+		{
+			p_first.TriggerStartEvent.Invoke(p_second);
+			p_first.TriggerStayEvent.Invoke(p_second);
+		}
+
+		if (p_second.IsTrigger())
+		{
+			p_second.TriggerStartEvent.Invoke(p_first);
+			p_second.TriggerStayEvent.Invoke(p_first);
+		}
+	}
+
+	contact.seenFrame = m_currentFrame;
 }
 
 void OvPhysics::Core::PhysicsEngine::onConstraintBreak(physx::PxConstraintInfo* p_constraints, physx::PxU32 p_count)
@@ -488,6 +732,11 @@ void OvPhysics::Core::PhysicsEngine::onContact(const physx::PxContactPairHeader&
 	if (p_nbPairs == 0)
 		return;
 
+	/* The actors of a removed pair cannot be used anymore */
+	if (p_pairHeader.flags.isSet(physx::PxContactPairHeaderFlag::eREMOVED_ACTOR_0) ||
+		p_pairHeader.flags.isSet(physx::PxContactPairHeaderFlag::eREMOVED_ACTOR_1))
+		return;
+
 	PhysicalObject* object0 = FindPhysicalObject(p_pairHeader.actors[0]);
 	PhysicalObject* object1 = FindPhysicalObject(p_pairHeader.actors[1]);
 
@@ -502,6 +751,17 @@ void OvPhysics::Core::PhysicsEngine::onContact(const physx::PxContactPairHeader&
 	{
 		const physx::PxPairFlags events = p_pairs[i].events;
 
+		/* Extracting the contacts is only possible when the controller did not get deleted */
+		const bool removedShapes =
+			p_pairs[i].flags.isSet(physx::PxContactPairFlag::eREMOVED_SHAPE_0) ||
+			p_pairs[i].flags.isSet(physx::PxContactPairFlag::eREMOVED_SHAPE_1);
+
+		ContactInfo contact0;
+		ContactInfo contact1;
+
+		if (!removedShapes)
+			ExtractContact(p_pairs[i], contact0, contact1);
+
 		if (events.isSet(physx::PxPairFlag::eNOTIFY_TOUCH_FOUND))
 		{
 			object0->CollisionStartEvent.Invoke(*object1);
@@ -509,17 +769,29 @@ void OvPhysics::Core::PhysicsEngine::onContact(const physx::PxContactPairHeader&
 
 			object0->CollisionStayEvent.Invoke(*object1);
 			object1->CollisionStayEvent.Invoke(*object0);
+
+			object0->ContactStartEvent.Invoke(*object1, contact0);
+			object1->ContactStartEvent.Invoke(*object0, contact1);
+
+			object0->ContactStayEvent.Invoke(*object1, contact0);
+			object1->ContactStayEvent.Invoke(*object0, contact1);
 		}
 		else if (events.isSet(physx::PxPairFlag::eNOTIFY_TOUCH_PERSISTS))
 		{
 			object0->CollisionStayEvent.Invoke(*object1);
 			object1->CollisionStayEvent.Invoke(*object0);
+
+			object0->ContactStayEvent.Invoke(*object1, contact0);
+			object1->ContactStayEvent.Invoke(*object0, contact1);
 		}
 
 		if (events.isSet(physx::PxPairFlag::eNOTIFY_TOUCH_LOST))
 		{
 			object0->CollisionStopEvent.Invoke(*object1);
 			object1->CollisionStopEvent.Invoke(*object0);
+
+			object0->ContactStopEvent.Invoke(*object1, contact0);
+			object1->ContactStopEvent.Invoke(*object0, contact1);
 		}
 	}
 }
@@ -536,33 +808,14 @@ void OvPhysics::Core::PhysicsEngine::onTrigger(physx::PxTriggerPair* p_pairs, ph
 		if (!triggerObject || !otherObject)
 			continue;
 
+		/* Both objects can be swapped in the key, the pair itself is not directed */
 		const std::uintptr_t address0 = reinterpret_cast<std::uintptr_t>(triggerObject);
 		const std::uintptr_t address1 = reinterpret_cast<std::uintptr_t>(otherObject);
 		const auto key = std::make_pair(std::min(address0, address1), std::max(address0, address1));
 
 		if (pair.status == physx::PxPairFlag::eNOTIFY_TOUCH_FOUND)
 		{
-			TriggerContact& contact = m_triggerEvents[key];
-
-			if (contact.first == nullptr)
-			{
-				contact.first = address0 < address1 ? triggerObject : otherObject;
-				contact.second = address0 < address1 ? otherObject : triggerObject;
-
-				if (triggerObject->IsTrigger())
-				{
-					triggerObject->TriggerStartEvent.Invoke(*otherObject);
-					triggerObject->TriggerStayEvent.Invoke(*otherObject);
-				}
-
-				if (otherObject->IsTrigger())
-				{
-					otherObject->TriggerStartEvent.Invoke(*triggerObject);
-					otherObject->TriggerStayEvent.Invoke(*triggerObject);
-				}
-			}
-
-			contact.lastFrame = m_currentFrame;
+			ReportTriggerContact(*triggerObject, *otherObject, false);
 		}
 		else if (pair.status == physx::PxPairFlag::eNOTIFY_TOUCH_LOST)
 		{
@@ -616,7 +869,8 @@ physx::PxFilterFlags OvPhysics::Core::PhysicsEngine::SimulationFilterShader
 		| physx::PxPairFlag::eDETECT_CCD_CONTACT
 		| physx::PxPairFlag::eNOTIFY_TOUCH_FOUND
 		| physx::PxPairFlag::eNOTIFY_TOUCH_PERSISTS
-		| physx::PxPairFlag::eNOTIFY_TOUCH_LOST;
+		| physx::PxPairFlag::eNOTIFY_TOUCH_LOST
+		| physx::PxPairFlag::eNOTIFY_CONTACT_POINTS; // Contact point, normal and impulse
 
 	return physx::PxFilterFlags();
 }

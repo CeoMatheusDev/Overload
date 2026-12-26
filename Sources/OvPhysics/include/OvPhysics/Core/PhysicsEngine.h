@@ -144,6 +144,20 @@ namespace OvPhysics::Core
 		void TriggerStayEvents();
 
 		/**
+		* PhysX never reports pairs made of two trigger shapes, so overlapping triggers are
+		* detected by the engine itself (One overlap query per trigger shape, per step)
+		*/
+		void TriggerTriggerEvents();
+
+		/**
+		* Registers a trigger contact, invoking the TriggerStart event if the pair is new
+		* @param p_first
+		* @param p_second
+		* @param p_manual Defines if the contact has been detected by the engine instead of PhysX
+		*/
+		void ReportTriggerContact(Entities::PhysicalObject& p_first, Entities::PhysicalObject& p_second, bool p_manual);
+
+		/**
 		* Reapplies the collision filters of every physical object and forces PhysX to re-filter
 		* the pairs they are part of
 		*/
@@ -176,6 +190,11 @@ namespace OvPhysics::Core
 			Entities::PhysicalObject* first = nullptr;
 			Entities::PhysicalObject* second = nullptr;
 			std::uint32_t lastFrame = 0;
+
+			/* Manual contacts are refreshed every frame by TriggerTriggerEvents, so the frames
+			 * they have been seen during allow to detect the end of the overlap */
+			bool manual = false;
+			std::uint32_t seenFrame = 0;
 		};
 
 		std::unordered_map<physx::PxActor*, Entities::PhysicalObject*> m_actorToPhysicalObject;
