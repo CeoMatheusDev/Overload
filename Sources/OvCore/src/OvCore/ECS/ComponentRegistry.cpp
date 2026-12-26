@@ -21,6 +21,8 @@
 #include <OvCore/ECS/Components/CMaterialRenderer.h>
 #include <OvCore/ECS/Components/CModelRenderer.h>
 #include <OvCore/ECS/Components/CPhysicalBox.h>
+#include <OvCore/ECS/Components/CPhysicalConvex.h>
+#include <OvCore/ECS/Components/CPhysicalMesh.h>
 #include <OvCore/ECS/Components/CPhysicalCapsule.h>
 #include <OvCore/ECS/Components/CPhysicalSphere.h>
 #include <OvCore/ECS/Components/CPointLight.h>
@@ -172,6 +174,8 @@ void OvCore::ECS::ComponentRegistry::RegisterBuiltinComponents()
 	RegisterComponent<Components::CPhysicalBox>("Physical Box", 40);
 	RegisterComponent<Components::CPhysicalSphere>("Physical Sphere", 41);
 	RegisterComponent<Components::CPhysicalCapsule>("Physical Capsule", 42);
+	RegisterComponent<Components::CPhysicalMesh>("Physical Mesh", 43);
+	RegisterComponent<Components::CPhysicalConvex>("Physical Convex", 44);
 	RegisterComponent<Components::CAudioSource>("Audio Source", 50);
 	RegisterComponent<Components::CAudioListener>("Audio Listener", 51);
 	RegisterComponent<Components::CPostProcessStack>("Post Process Stack", 60);

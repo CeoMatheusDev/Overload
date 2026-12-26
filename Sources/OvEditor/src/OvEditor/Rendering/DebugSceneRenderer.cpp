@@ -8,6 +8,8 @@
 #include <OvCore/ECS/Components/CDirectionalLight.h>
 #include <OvCore/ECS/Components/CMaterialRenderer.h>
 #include <OvCore/ECS/Components/CPhysicalBox.h>
+#include <OvCore/ECS/Components/CPhysicalConvex.h>
+#include <OvCore/ECS/Components/CPhysicalMesh.h>
 #include <OvCore/ECS/Components/CPhysicalCapsule.h>
 #include <OvCore/ECS/Components/CPhysicalSphere.h>
 #include <OvCore/ECS/Components/CPointLight.h>
@@ -571,6 +573,44 @@ protected:
 		);
 	}
 
+	/* Above this amount of triangles, drawing every edge of the collider costs too much
+	 * for a debug overlay, so the wireframe is skipped */
+	static constexpr std::uint32_t kMaxWireframeTriangles = 5000;
+
+	void DrawMeshColliderWireframe(OvCore::ECS::Components::CPhysicalMeshCollider& p_collider, OvCore::ECS::Actor& p_actor)
+	{
+		/* Cooking is lazy, make sure the collider is up to date when inspected in the editor */
+		p_collider.UpdateCollisionMesh();
+
+		const auto& vertices = p_collider.GetWireframeVertices();
+
+		if (!p_collider.HasCollisionMesh() || vertices.size() < 3 || p_collider.GetTriangleCount() > kMaxWireframeTriangles)
+			return;
+
+		auto pso = m_renderer.CreatePipelineState();
+		pso.depthTest = false;
+
+		const OvMaths::FVector3 worldPosition = p_actor.transform.GetWorldPosition();
+		const OvMaths::FQuaternion worldRotation = p_actor.transform.GetWorldRotation();
+		const OvMaths::FVector3 worldScale = p_actor.transform.GetWorldScale();
+
+		auto toWorld = [&](const OvMaths::FVector3& p_vertex)
+		{
+			return worldPosition + worldRotation * (p_vertex * worldScale);
+		};
+
+		for (std::size_t i = 0; i + 2 < vertices.size(); i += 3)
+		{
+			const OvMaths::FVector3 a = toWorld(vertices[i]);
+			const OvMaths::FVector3 b = toWorld(vertices[i + 1]);
+			const OvMaths::FVector3 c = toWorld(vertices[i + 2]);
+
+			m_debugShapeFeature.DrawLine(pso, a, b, OvMaths::FVector3{ 0.f, 1.f, 0.f }, 1.0f, false);
+			m_debugShapeFeature.DrawLine(pso, b, c, OvMaths::FVector3{ 0.f, 1.f, 0.f }, 1.0f, false);
+			m_debugShapeFeature.DrawLine(pso, c, a, OvMaths::FVector3{ 0.f, 1.f, 0.f }, 1.0f, false);
+		}
+	}
+
 	void DrawActorCollider(OvCore::ECS::Actor& p_actor)
 	{
 		using namespace OvCore::ECS::Components;
@@ -609,6 +649,13 @@ protected:
 				false
 			);
 		}
+
+		/* Draw the mesh and convex colliders if any (As a triangle wireframe) */
+		if (auto meshColliderComponent = p_actor.GetComponent<OvCore::ECS::Components::CPhysicalMesh>(); meshColliderComponent)
+			DrawMeshColliderWireframe(*meshColliderComponent, p_actor);
+
+		if (auto convexColliderComponent = p_actor.GetComponent<OvCore::ECS::Components::CPhysicalConvex>(); convexColliderComponent)
+			DrawMeshColliderWireframe(*convexColliderComponent, p_actor);
 
 		/* Draw the capsule collider if any */
 		if (auto capsuleColliderComponent = p_actor.GetComponent<OvCore::ECS::Components::CPhysicalCapsule>(); capsuleColliderComponent)

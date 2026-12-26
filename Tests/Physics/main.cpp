@@ -13,19 +13,25 @@
 * 4. disabling an object inside a trigger sends TriggerStop and stops the ghost TriggerStay
 * 5. raycast results are ordered by distance, with no arbitrary hit limit
 * 6. physical objects attached to a parented transform are simulated in world space
+* 7. collision layers filter the collisions (SimulationFilterData + collision matrix)
+* 8. triangle mesh and convex hull colliders are cooked from CPU geometry
 *
 * It is meant to be built and run by Tests/Physics/run.sh, which also builds the PhysX SDK.
 */
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <iostream>
 #include <memory>
 #include <string>
 #include <deque>
+#include <vector>
 
 #include <OvPhysics/Core/PhysicsEngine.h>
 #include <OvPhysics/Entities/PhysicalBox.h>
 #include <OvPhysics/Entities/PhysicalCapsule.h>
+#include <OvPhysics/Entities/PhysicalConvex.h>
+#include <OvPhysics/Entities/PhysicalMesh.h>
 
 using namespace OvPhysics;
 using namespace OvMaths;
@@ -314,6 +320,123 @@ int main()
 			engine.Update(kStep);
 
 		Check(layerTriggerStarts == 1, "a trigger detects a layer it collides with");
+	}
+
+	/* ---------------------------------------------------------------- 8. cooked meshes */
+	std::cout << "\nmesh and convex colliders\n";
+	{
+		/* A flat ground made of two triangles, facing +Y */
+		const std::vector<FVector3> groundVertices{
+			{ -2.0f, 0.0f, -2.0f },
+			{  2.0f, 0.0f, -2.0f },
+			{  2.0f, 0.0f,  2.0f },
+			{ -2.0f, 0.0f,  2.0f }
+		};
+
+		const std::vector<std::uint32_t> groundIndices{ 0, 2, 1, 0, 3, 2 };
+
+		{
+			FTransform groundTransform(FVector3(500.0f, 0.0f, 0.0f));
+			Entities::PhysicalMesh ground(groundTransform, groundVertices, groundIndices);
+
+			Check(ground.HasMesh(), "a triangle mesh is cooked from vertices and indices");
+			Check(ground.GetTriangleCount() == 2, "the cooked mesh reports its triangle count");
+
+			/* PhysX does not support dynamic triangle meshes */
+			ground.SetMass(10.0f);
+			Check(ground.IsStatic(), "a triangle mesh collider is always static, whatever its mass");
+
+			engine.Update(kStep);
+
+			FTransform boxTransform(FVector3(500.0f, 3.0f, 0.0f));
+			Entities::PhysicalBox box(boxTransform, FVector3(0.2f, 0.2f, 0.2f));
+
+			for (int i = 0; i < 180; ++i)
+				engine.Update(kStep);
+
+			const float restingY = box.GetTransform().GetWorldPosition().y;
+			std::cout << "  resting y on the mesh=" << restingY << "\n";
+			Check(restingY > 0.15f && restingY < 0.25f, "a dynamic body lands on a triangle mesh collider");
+
+			/* The mesh is scaled through a PxMeshScale, so the collision geometry follows the transform */
+			groundTransform.SetLocalScale({ 2.0f, 1.0f, 2.0f });
+			engine.Update(kStep);
+
+			auto insideScaledMesh = engine.Raycast({ 500.0f + 3.0f, 5.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, 20.0f);
+			Check(insideScaledMesh.has_value(), "the collision mesh is scaled with the transform");
+
+			auto outsideScaledMesh = engine.Raycast({ 500.0f + 5.0f, 5.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, 20.0f);
+			Check(!outsideScaledMesh.has_value(), "the scaled collision mesh keeps its original bounds");
+		}
+
+		{
+			/* A collider created without geometry has to be able to get one later */
+			FTransform lateTransform(FVector3(600.0f, 0.0f, 0.0f));
+			Entities::PhysicalMesh lateMesh(lateTransform);
+
+			Check(!lateMesh.HasMesh(), "a mesh collider can be created without geometry");
+			Check(lateMesh.IsStatic(), "a mesh collider without geometry is still static");
+
+			lateMesh.SetMesh(groundVertices, groundIndices);
+			Check(lateMesh.HasMesh(), "a mesh collider receives its geometry later");
+
+			engine.Update(kStep);
+
+			FTransform boxTransform(FVector3(600.0f, 3.0f, 0.0f));
+			Entities::PhysicalBox box(boxTransform, FVector3(0.2f, 0.2f, 0.2f));
+
+			for (int i = 0; i < 180; ++i)
+				engine.Update(kStep);
+
+			Check(box.GetTransform().GetWorldPosition().y > 0.15f, "a late cooked mesh collider is taken into account");
+		}
+
+		{
+			/* Invalid geometry must not create a collider */
+			FTransform invalidTransform(FVector3(700.0f, 0.0f, 0.0f));
+			Entities::PhysicalMesh invalidMesh(invalidTransform);
+
+			invalidMesh.SetMesh({}, {});
+			Check(!invalidMesh.HasMesh(), "an empty geometry is not cooked");
+
+			invalidMesh.SetMesh(groundVertices, { 0, 1, 42 });
+			Check(!invalidMesh.HasMesh(), "out of range indices are not cooked");
+		}
+
+		{
+			/* A convex hull is dynamic: the 8 corners of a box are enough to cook it */
+			std::vector<FVector3> corners;
+
+			for (int x = -1; x <= 1; x += 2)
+				for (int y = -1; y <= 1; y += 2)
+					for (int z = -1; z <= 1; z += 2)
+						corners.emplace_back(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+
+			FTransform floorTransform(FVector3(800.0f, 0.0f, 0.0f));
+			Entities::PhysicalBox floorBox(floorTransform, FVector3(5.0f, 0.1f, 5.0f));
+			floorBox.SetMass(0.0f);
+
+			FTransform convexTransform(FVector3(800.0f, 4.0f, 0.0f));
+			Entities::PhysicalConvex convex(convexTransform, corners);
+			convex.SetMass(1.0f);
+
+			Check(convex.HasMesh(), "a convex mesh is cooked from points");
+			Check(!convex.IsStatic(), "a convex collider can be dynamic");
+
+			/* A cube hull is made of 6 quads, so 12 triangles, exposed for the wireframe */
+			const auto hullTriangles = convex.GetHullTriangles();
+			Check(hullTriangles.size() == 36, "the cooked hull can be read back as a triangle list (" + std::to_string(hullTriangles.size() / 3) + " triangles)");
+
+			for (int i = 0; i < 240; ++i)
+				engine.Update(kStep);
+
+			const float convexY = convex.GetTransform().GetWorldPosition().y;
+			std::cout << "  resting y of the convex hull=" << convexY << "\n";
+			Check(convexY > 0.9f && convexY < 1.3f, "a dynamic convex hull lands on the floor");
+
+			auto convexHit = engine.Raycast({ 800.0f, 10.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, 20.0f);
+			Check(convexHit.has_value() && convexHit->FirstResultObject == &convex, "raycasts hit the convex hull");
+		}
 	}
 
 	/* ---------------------------------------------------------------- 5b. hit limit */

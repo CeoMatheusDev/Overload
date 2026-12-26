@@ -8,6 +8,9 @@
 
 #include <memory>
 #include <span>
+#include <vector>
+
+#include <OvMaths/FVector3.h>
 
 #include <baregl/Buffer.h>
 #include <baregl/VertexArray.h>
@@ -82,6 +85,18 @@ namespace OvRendering::Resources
 		*/
 		bool HasSkinningData() const;
 
+		/**
+		* Returns the CPU copy of the vertex positions of this mesh.
+		* Kept on the CPU side so that physics colliders (triangle/convex meshes) can be cooked
+		* without reading the geometry back from the GPU.
+		*/
+		const std::vector<OvMaths::FVector3>& GetPositions() const;
+
+		/**
+		* Returns the CPU copy of the indices of this mesh
+		*/
+		const std::vector<uint32_t>& GetIndices() const;
+
 	private:
 		void Upload(std::span<const Geometry::Vertex> p_vertices, std::span<const uint32_t> p_indices);
 		void Upload(std::span<const Geometry::SkinnedVertex> p_vertices, std::span<const uint32_t> p_indices);
@@ -97,5 +112,9 @@ namespace OvRendering::Resources
 		baregl::Buffer m_indexBuffer;
 
 		Geometry::BoundingSphere m_boundingSphere;
+
+		/* CPU copy of the geometry, used by the physics cooking */
+		std::vector<OvMaths::FVector3> m_positions;
+		std::vector<uint32_t> m_indices;
 	};
 }

@@ -101,6 +101,7 @@ OvPhysics::Core::PhysicsEngine::PhysicsEngine(const Settings::PhysicsSettings & 
 	}
 
 	PhysicalObject::s_physics = m_physics;
+	PhysicalObject::s_tolerancesScale = tolerancesScale;
 	PhysicalObject::s_collisionMatrix = m_collisionMatrix;
 
 	ListenToPhysicalObjects();
