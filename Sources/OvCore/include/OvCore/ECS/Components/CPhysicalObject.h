@@ -7,8 +7,11 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
+#include <OvMaths/FQuaternion.h>
 #include <OvPhysics/Entities/PhysicalObject.h>
+#include <OvPhysics/Settings/ShapeSettings.h>
 
 #include "OvCore/ECS/Components/AComponent.h"
 
@@ -183,6 +186,87 @@ namespace OvCore::ECS::Components
 		OvPhysics::Entities::PhysicalObject& GetPhysicsObject() const;
 
 		/**
+		* Adds a box shape to the physical object (Compound collider)
+		* @param p_size Half extents of the box
+		* @param p_position Local position of the shape
+		* @param p_rotation Local rotation of the shape
+		*/
+		std::uint32_t AddBoxShape(const OvMaths::FVector3& p_size, const OvMaths::FVector3& p_position = OvMaths::FVector3::Zero, const OvMaths::FQuaternion& p_rotation = OvMaths::FQuaternion::Identity);
+
+		/**
+		* Adds a sphere shape to the physical object (Compound collider)
+		* @param p_radius
+		* @param p_position Local position of the shape
+		*/
+		std::uint32_t AddSphereShape(float p_radius, const OvMaths::FVector3& p_position = OvMaths::FVector3::Zero);
+
+		/**
+		* Adds a capsule shape to the physical object (Compound collider)
+		* @param p_radius
+		* @param p_height Distance between the two sphere centers
+		* @param p_position Local position of the shape
+		*/
+		std::uint32_t AddCapsuleShape(float p_radius, float p_height, const OvMaths::FVector3& p_position = OvMaths::FVector3::Zero);
+
+		/**
+		* Removes one of the additional shapes of the physical object
+		* @param p_shapeId
+		*/
+		void RemoveShape(std::uint32_t p_shapeId);
+
+		/**
+		* Returns true if the physical object owns an additional shape with the given id
+		* @param p_shapeId
+		*/
+		bool HasShape(std::uint32_t p_shapeId) const;
+
+		/**
+		* Returns the settings of an additional shape (nullptr if it does not exist)
+		* @param p_shapeId
+		*/
+		const OvPhysics::Settings::ShapeSettings* GetShape(std::uint32_t p_shapeId) const;
+
+		/**
+		* Returns the ids of the additional shapes of the physical object
+		*/
+		std::vector<std::uint32_t> GetShapeIds() const;
+
+		/**
+		* Defines the local position of an additional shape
+		* @param p_shapeId
+		* @param p_position
+		*/
+		void SetShapePosition(std::uint32_t p_shapeId, const OvMaths::FVector3& p_position);
+
+		/**
+		* Defines the local rotation of an additional shape
+		* @param p_shapeId
+		* @param p_rotation
+		*/
+		void SetShapeRotation(std::uint32_t p_shapeId, const OvMaths::FQuaternion& p_rotation);
+
+		/**
+		* Defines the half extents of a box shape
+		* @param p_shapeId
+		* @param p_size
+		*/
+		void SetShapeSize(std::uint32_t p_shapeId, const OvMaths::FVector3& p_size);
+
+		/**
+		* Defines the radius of a sphere or of a capsule shape
+		* @param p_shapeId
+		* @param p_radius
+		*/
+		void SetShapeRadius(std::uint32_t p_shapeId, float p_radius);
+
+		/**
+		* Defines the height of a capsule shape
+		* @param p_shapeId
+		* @param p_height
+		*/
+		void SetShapeHeight(std::uint32_t p_shapeId, float p_height);
+
+		/**
 		* Serialize the component
 		* @param p_doc
 		* @param p_node
@@ -215,6 +299,11 @@ namespace OvCore::ECS::Components
 		OvTools::Eventing::Event<CPhysicalObject&> CollisionEnterEvent;
 		OvTools::Eventing::Event<CPhysicalObject&> CollisionStayEvent;
 		OvTools::Eventing::Event<CPhysicalObject&> CollisionExitEvent;
+
+		/* Same events as above, with the details of the contact (Point, normal and impulse) */
+		OvTools::Eventing::Event<CPhysicalObject&, const OvPhysics::Entities::ContactInfo&> ContactEnterEvent;
+		OvTools::Eventing::Event<CPhysicalObject&, const OvPhysics::Entities::ContactInfo&> ContactStayEvent;
+		OvTools::Eventing::Event<CPhysicalObject&, const OvPhysics::Entities::ContactInfo&> ContactExitEvent;
 
 		OvTools::Eventing::Event<CPhysicalObject&> TriggerEnterEvent;
 		OvTools::Eventing::Event<CPhysicalObject&> TriggerStayEvent;

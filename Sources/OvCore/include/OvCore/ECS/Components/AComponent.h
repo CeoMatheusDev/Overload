@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <OvPhysics/Entities/ContactInfo.h>
+
 #include "OvCore/API/IInspectorItem.h"
 
 namespace OvCore::ECS { class Actor; }
@@ -94,6 +96,30 @@ namespace OvCore::ECS::Components
 		* @param p_otherObject
 		*/
 		virtual void OnCollisionExit(Components::CPhysicalObject& p_otherObject) {}
+
+		/**
+		* Called when the owner of this component enter in collision with another physical object
+		* (Provides the contact point, normal and impulse, contrary to OnCollisionEnter)
+		* @param p_otherObject
+		* @param p_contact
+		*/
+		virtual void OnContactEnter(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact) { OnCollisionEnter(p_otherObject); }
+
+		/**
+		* Called when the owner of this component is in collision with another physical object
+		* (Provides the contact point, normal and impulse, contrary to OnCollisionStay)
+		* @param p_otherObject
+		* @param p_contact
+		*/
+		virtual void OnContactStay(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact) { OnCollisionStay(p_otherObject); }
+
+		/**
+		* Called when the owner of this component exit from collision with another physical object
+		* (Provides the last known contact point, normal and impulse, contrary to OnCollisionExit)
+		* @param p_otherObject
+		* @param p_contact
+		*/
+		virtual void OnContactExit(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact) { OnCollisionExit(p_otherObject); }
 
 		/**
 		* Called when the owner of this component enter in trigger with another physical object

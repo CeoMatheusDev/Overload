@@ -176,7 +176,27 @@ void BindLuaComponents(sol::state& p_luaState)
 		"GetCollisionMode", &CPhysicalObject::GetCollisionDetectionMode,
 		"SetKinematic", &CPhysicalObject::SetKinematic,
 		"GetLayer", &CPhysicalObject::GetLayer,
-		"SetLayer", &CPhysicalObject::SetLayer
+		"SetLayer", &CPhysicalObject::SetLayer,
+		"AddBoxShape", [](CPhysicalObject& p_object, const OvMaths::FVector3& p_size, sol::optional<OvMaths::FVector3> p_position, sol::optional<FQuaternion> p_rotation)
+		{
+			return p_object.AddBoxShape(p_size, p_position.value_or(OvMaths::FVector3::Zero), p_rotation.value_or(FQuaternion::Identity));
+		},
+		"AddSphereShape", [](CPhysicalObject& p_object, float p_radius, sol::optional<OvMaths::FVector3> p_position)
+		{
+			return p_object.AddSphereShape(p_radius, p_position.value_or(OvMaths::FVector3::Zero));
+		},
+		"AddCapsuleShape", [](CPhysicalObject& p_object, float p_radius, float p_height, sol::optional<OvMaths::FVector3> p_position)
+		{
+			return p_object.AddCapsuleShape(p_radius, p_height, p_position.value_or(OvMaths::FVector3::Zero));
+		},
+		"RemoveShape", &CPhysicalObject::RemoveShape,
+		"HasShape", &CPhysicalObject::HasShape,
+		"GetShapeIds", &CPhysicalObject::GetShapeIds,
+		"SetShapePosition", &CPhysicalObject::SetShapePosition,
+		"SetShapeRotation", &CPhysicalObject::SetShapeRotation,
+		"SetShapeSize", &CPhysicalObject::SetShapeSize,
+		"SetShapeRadius", &CPhysicalObject::SetShapeRadius,
+		"SetShapeHeight", &CPhysicalObject::SetShapeHeight
 	);
 
 	p_luaState.new_usertype<CPhysicalBox>("PhysicalBox",

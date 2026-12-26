@@ -8,6 +8,7 @@
 #include <string>
 
 #include <OvDebug/Logger.h>
+#include <OvPhysics/Entities/ContactInfo.h>
 #include <OvMaths/FVector2.h>
 #include <OvMaths/FVector3.h>
 #include <OvTools/Utils/PathParser.h>
@@ -279,6 +280,13 @@ void BindLuaGlobal(sol::state& p_luaState)
 		"RandomFloat", [](float p_min, float p_max) { return OvTools::Utils::Random::Generate(p_min, p_max); },
 		"CheckPercentage", [](float p_percentage) { return OvTools::Utils::Random::CheckPercentage(p_percentage); },
 		"Lerp", [](float a, float b, float t) -> float { return a + t * (b - a); }
+	);
+
+	p_luaState.new_usertype<OvPhysics::Entities::ContactInfo>("Contact",
+		"Position", sol::property([](const OvPhysics::Entities::ContactInfo& p_contact) { return p_contact.position; }),
+		"Normal", sol::property([](const OvPhysics::Entities::ContactInfo& p_contact) { return p_contact.normal; }),
+		"Impulse", sol::property([](const OvPhysics::Entities::ContactInfo& p_contact) { return p_contact.impulse; }),
+		"Separation", sol::property([](const OvPhysics::Entities::ContactInfo& p_contact) { return p_contact.separation; })
 	);
 
 	p_luaState.new_usertype<PhysicsWrapper::RaycastHit>("RaycastHit",

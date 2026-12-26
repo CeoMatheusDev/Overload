@@ -12,6 +12,11 @@
 
 #include <OvCore/Scripting/Common/EScriptingLanguage.h>
 
+namespace OvPhysics::Entities
+{
+	struct ContactInfo;
+}
+
 namespace OvCore::ECS::Components
 {
 	class Behaviour;
@@ -161,6 +166,31 @@ namespace OvCore::Scripting
 		* @param p_otherObject The other physical object involved in the collision.
 		*/
 		void OnCollisionExit(OvCore::ECS::Components::Behaviour& p_target, OvCore::ECS::Components::CPhysicalObject& p_otherObject);
+
+		/**
+		* Called when a behaviour's owner enters a collision with another physical object.
+		* Contrary to OnCollisionEnter, the contact details are given to the script.
+		* @param p_target The target behaviour.
+		* @param p_otherObject The other physical object involved in the collision.
+		* @param p_contact The contact point, normal and impulse.
+		*/
+		void OnContactEnter(OvCore::ECS::Components::Behaviour& p_target, OvCore::ECS::Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact);
+
+		/**
+		* Called when a behaviour's owner stays in collision with another physical object.
+		* @param p_target The target behaviour.
+		* @param p_otherObject The other physical object involved in the collision.
+		* @param p_contact The contact point, normal and impulse.
+		*/
+		void OnContactStay(OvCore::ECS::Components::Behaviour& p_target, OvCore::ECS::Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact);
+
+		/**
+		* Called when a behaviour's owner exits a collision with another physical object.
+		* @param p_target The target behaviour.
+		* @param p_otherObject The other physical object involved in the collision.
+		* @param p_contact The last known contact point, normal and impulse.
+		*/
+		void OnContactExit(OvCore::ECS::Components::Behaviour& p_target, OvCore::ECS::Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact);
 
 		/**
 		* Called when a behaviour's owner enters a trigger with another physical object.

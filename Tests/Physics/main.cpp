@@ -17,6 +17,9 @@
 * 8. triangle mesh and convex hull colliders are cooked from CPU geometry
 * 9. the character controller (PhysX CCT) walks, falls, jumps and respects the collision layers
 * 10. joints (Distance/Fixed/Revolute) link two bodies, apply their limits and survive body changes
+* 11. a physical object can own additional shapes (compound colliders), scaled with its transform
+* 12. collision events carry the contact point, normal and impulse
+* 13. overlapping triggers are detected by the engine (PhysX never pairs two trigger shapes)
 *
 * It is meant to be built and run by Tests/Physics/run.sh, which also builds the PhysX SDK.
 */
@@ -32,6 +35,8 @@
 #include <OvPhysics/Core/PhysicsEngine.h>
 #include <OvPhysics/Settings/CharacterControllerSettings.h>
 #include <OvPhysics/Settings/JointSettings.h>
+#include <OvPhysics/Settings/ShapeSettings.h>
+#include <OvPhysics/Entities/ContactInfo.h>
 #include <OvPhysics/Entities/PhysicalBox.h>
 #include <OvPhysics/Entities/PhysicalCapsule.h>
 #include <OvPhysics/Entities/PhysicalConvex.h>
@@ -674,6 +679,284 @@ int main()
 		auto hit = engine.Raycast({ 199.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, 20.0f);
 		Check(hit.has_value() && hit->ResultObjects.size() == 24,
 			"more than 16 hits are reported (" + std::to_string(hit ? hit->ResultObjects.size() : 0) + ")");
+	}
+
+	/* ---------------------------------------------------------------- 11. compound shapes */
+	std::cout << "\ncompound shapes\n";
+	{
+		FTransform groundTransform(FVector3(1600.0f, 0.0f, 0.0f));
+		Entities::PhysicalBox ground(groundTransform, FVector3(10.0f, 0.5f, 10.0f));
+		ground.SetMass(0.0f);
+
+		FTransform bodyTransform(FVector3(1600.0f, 4.0f, 0.0f));
+		Entities::PhysicalBox body(bodyTransform, FVector3(0.5f, 0.5f, 0.5f));
+		body.SetMass(1.0f);
+
+		Check(body.GetShapeCount() == 1, "a physical object starts with a single shape");
+
+		/* A second box hanging 1 unit below the main one */
+		Settings::ShapeSettings legShape;
+		legShape.type = Settings::EShapeType::BOX;
+		legShape.size = FVector3(0.5f, 0.5f, 0.5f);
+		legShape.position = FVector3(0.0f, -1.0f, 0.0f);
+
+		const std::uint32_t legShapeId = body.AddShape(legShape);
+
+		Check(legShapeId != 0, "an additional shape can be added to a physical object");
+		Check(body.GetShapeCount() == 2 && body.HasShape(legShapeId), "the compound collider reports both of its shapes");
+
+		const Settings::ShapeSettings* storedLeg = body.GetShape(legShapeId);
+		Check(storedLeg != nullptr && NearlyEqual(storedLeg->position.y, -1.0f), "the settings of an additional shape are stored");
+
+		for (int i = 0; i < 240; ++i)
+			engine.Update(kStep);
+
+		float restingY = body.GetTransform().GetWorldPosition().y;
+		std::cout << "  resting y with an additional shape=" << restingY << "\n";
+		Check(NearlyEqual(restingY, 2.0f, 0.1f), "the additional shape collides with the ground (the body rests 1 unit higher)");
+
+		/* Editing a shape has to move its collision geometry (The leg is brought closer to the
+		 * body, so the compound collider is only 1 unit tall below its center) */
+		Settings::ShapeSettings movedLeg = legShape;
+		movedLeg.position = FVector3(0.0f, -0.5f, 0.0f);
+		body.SetShape(legShapeId, movedLeg);
+
+		for (int i = 0; i < 240; ++i)
+			engine.Update(kStep);
+
+		restingY = body.GetTransform().GetWorldPosition().y;
+		std::cout << "  resting y after moving the shape=" << restingY << "\n";
+		Check(NearlyEqual(restingY, 1.5f, 0.1f), "editing an additional shape updates the collision geometry");
+
+		/* A sphere shape inside the main box does not change the resting height */
+		Settings::ShapeSettings sphereShape;
+		sphereShape.type = Settings::EShapeType::SPHERE;
+		sphereShape.radius = 0.5f;
+		const std::uint32_t sphereShapeId = body.AddShape(sphereShape);
+
+		Check(body.GetShapeCount() == 3, "sphere shapes can be added");
+		Check(body.GetShape(sphereShapeId) != nullptr && body.GetShape(sphereShapeId)->type == Settings::EShapeType::SPHERE, "the type of an additional shape is kept");
+
+		/* Sphere and capsule shapes are created from their radius and height */
+		FTransform offsetTransform(FVector3(1650.0f, 10.0f, 0.0f));
+		Entities::PhysicalBox offsetBody(offsetTransform, FVector3(0.2f, 0.2f, 0.2f));
+		offsetBody.SetMass(0.0f);
+
+		Settings::ShapeSettings sideSphere;
+		sideSphere.type = Settings::EShapeType::SPHERE;
+		sideSphere.radius = 1.0f;
+		sideSphere.position = FVector3(3.0f, 0.0f, 0.0f);
+		offsetBody.AddShape(sideSphere);
+
+		Settings::ShapeSettings sideCapsule;
+		sideCapsule.type = Settings::EShapeType::CAPSULE;
+		sideCapsule.radius = 0.5f;
+		sideCapsule.height = 2.0f;
+		sideCapsule.position = FVector3(6.0f, 0.0f, 0.0f);
+		offsetBody.AddShape(sideCapsule);
+
+		engine.Update(kStep);
+
+		auto sphereHit = engine.Raycast({ 1653.0f, 10.0f, 5.0f }, { 0.0f, 0.0f, -1.0f }, 20.0f);
+		Check(sphereHit.has_value() && sphereHit->FirstResultObject == &offsetBody, "a sphere shape added at a local offset is simulated");
+
+		/* The capsule is 3 units tall along Y (radius 0.5, cylinder height 2) */
+		auto capsuleHit = engine.Raycast({ 1656.0f, 20.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, 15.0f);
+		Check(capsuleHit.has_value(), "a capsule shape added at a local offset is simulated");
+
+		auto missedCapsule = engine.Raycast({ 1656.0f, 20.0f, 0.0f }, { 0.0f, -1.0f, 0.0f }, 5.0f);
+		Check(!missedCapsule.has_value(), "a capsule shape added at a local offset is Y aligned");
+
+		/* Additional shapes follow the scale of their owner */
+		FTransform scaledTransform(FVector3(1700.0f, 10.0f, 0.0f));
+		scaledTransform.SetLocalScale(FVector3(2.0f, 2.0f, 2.0f));
+		Entities::PhysicalBox scaledBody(scaledTransform, FVector3(0.1f, 0.1f, 0.1f));
+		scaledBody.SetMass(0.0f);
+		scaledBody.AddShape(legShape);
+
+		engine.Update(kStep);
+
+		auto scaledWidthHit = engine.Raycast({ 1700.9f, 8.0f, 5.0f }, { 0.0f, 0.0f, -1.0f }, 20.0f);
+		Check(scaledWidthHit.has_value(), "the additional shapes are scaled with their owner");
+
+		auto scaledOffsetHit = engine.Raycast({ 1700.0f, 7.2f, 5.0f }, { 0.0f, 0.0f, -1.0f }, 20.0f);
+		Check(scaledOffsetHit.has_value(), "the local offset of an additional shape is scaled with its owner");
+
+		/* Removing the shape has to remove its collision geometry */
+		body.RemoveShape(legShapeId);
+
+		Check(body.GetShapeCount() == 2 && !body.HasShape(legShapeId), "an additional shape can be removed");
+
+		for (int i = 0; i < 240; ++i)
+			engine.Update(kStep);
+
+		restingY = body.GetTransform().GetWorldPosition().y;
+		std::cout << "  resting y after removing the shape=" << restingY << "\n";
+		Check(NearlyEqual(restingY, 1.0f, 0.1f), "removing an additional shape updates the collisions");
+
+		/* The additional shapes are attached again when the body is recreated */
+		body.SetKinematic(true);
+		Check(body.GetShapeCount() == 2 && body.HasShape(sphereShapeId), "the additional shapes survive a body recreation");
+
+		body.SetKinematic(false);
+
+		for (int i = 0; i < 120; ++i)
+			engine.Update(kStep);
+
+		restingY = body.GetTransform().GetWorldPosition().y;
+		Check(NearlyEqual(restingY, 1.0f, 0.1f), "the additional shapes are recreated along with their body");
+
+		/* Every shape of a trigger is a trigger shape */
+		FTransform compoundTriggerTransform(FVector3(1800.0f, 10.0f, 0.0f));
+		Entities::PhysicalBox compoundTrigger(compoundTriggerTransform, FVector3(0.5f, 0.5f, 0.5f));
+		compoundTrigger.SetMass(0.0f);
+		compoundTrigger.SetTrigger(true);
+
+		Settings::ShapeSettings lowerVolume;
+		lowerVolume.size = FVector3(1.0f, 1.0f, 1.0f);
+		lowerVolume.position = FVector3(0.0f, -5.0f, 0.0f);
+		compoundTrigger.AddShape(lowerVolume);
+
+		int compoundTriggerStarts = 0;
+		compoundTrigger.TriggerStartEvent += [&compoundTriggerStarts](Entities::PhysicalObject&) { ++compoundTriggerStarts; };
+
+		/* The probe is inside the additional shape only */
+		FTransform probeTransform(FVector3(1800.0f, 5.0f, 0.0f));
+		Entities::PhysicalBox probe(probeTransform, FVector3(0.2f, 0.2f, 0.2f));
+
+		for (int i = 0; i < 5; ++i)
+			engine.Update(kStep);
+
+		Check(compoundTriggerStarts == 1, "every shape of a compound trigger is a trigger shape");
+	}
+
+	/* ---------------------------------------------------------------- 12. contact details */
+	std::cout << "\ncontact details\n";
+	{
+		FTransform groundTransform(FVector3(1900.0f, 0.0f, 0.0f));
+		Entities::PhysicalBox ground(groundTransform, FVector3(10.0f, 0.5f, 10.0f));
+		ground.SetMass(0.0f);
+
+		FTransform boxTransform(FVector3(1900.0f, 4.0f, 0.0f));
+		Entities::PhysicalBox box(boxTransform, FVector3(0.5f, 0.5f, 0.5f));
+		box.SetMass(1.0f);
+
+		int startCount = 0, stayCount = 0, stopCount = 0;
+		Entities::ContactInfo boxContact;
+		Entities::ContactInfo groundContact;
+		float impactImpulse = 0.0f;
+
+		box.ContactStartEvent += [&](Entities::PhysicalObject&, const Entities::ContactInfo& p_contact)
+		{
+			++startCount;
+			boxContact = p_contact;
+			impactImpulse = p_contact.impulse.y;
+		};
+		box.ContactStayEvent += [&](Entities::PhysicalObject&, const Entities::ContactInfo& p_contact)
+		{
+			++stayCount;
+			boxContact = p_contact;
+		};
+		box.ContactStopEvent += [&](Entities::PhysicalObject&, const Entities::ContactInfo&) { ++stopCount; };
+		ground.ContactStartEvent += [&](Entities::PhysicalObject&, const Entities::ContactInfo& p_contact) { groundContact = p_contact; };
+
+		for (int i = 0; i < 240; ++i)
+			engine.Update(kStep);
+
+		std::cout << "  contact y=" << boxContact.position.y << " normal y=" << boxContact.normal.y << " impact impulse y=" << impactImpulse << "\n";
+
+		Check(startCount == 1, "a single contact start is reported when the body lands");
+		Check(stayCount > 10, "contact stay events are reported while the body is resting");
+		Check(NearlyEqual(boxContact.position.y, 0.5f, 0.1f), "the contact point is on the surface of the ground");
+		Check(boxContact.normal.y > 0.9f, "the contact normal points from the other object toward this one");
+		Check(groundContact.normal.y < -0.9f, "the contact normal is relative to the object receiving the event");
+		Check(std::abs(impactImpulse) > 0.5f, "the contact impulse is reported");
+		Check(FVector3::Dot(boxContact.normal, boxContact.impulse) > 0.0f, "the contact impulse pushes the body along its normal");
+
+		/* Throwing the body away ends the contact */
+		box.AddImpulse(FVector3(0.0f, 40.0f, 0.0f));
+
+		for (int i = 0; i < 30; ++i)
+			engine.Update(kStep);
+
+		Check(stopCount >= 1, "a contact stop is reported when the contact ends");
+	}
+
+	/* ---------------------------------------------------------------- 13. trigger/trigger */
+	std::cout << "\ntrigger/trigger overlaps\n";
+	{
+		FTransform firstTransform(FVector3(2000.0f, 10.0f, 0.0f));
+		Entities::PhysicalBox firstTrigger(firstTransform, FVector3(1.0f, 1.0f, 1.0f));
+		firstTrigger.SetMass(0.0f);
+		firstTrigger.SetTrigger(true);
+
+		/* Overlapping the first trigger, PhysX would never report such a pair */
+		FTransform secondTransform(FVector3(2001.5f, 10.0f, 0.0f));
+		Entities::PhysicalBox secondTrigger(secondTransform, FVector3(1.0f, 1.0f, 1.0f));
+		secondTrigger.SetMass(0.0f);
+		secondTrigger.SetTrigger(true);
+
+		int firstStarts = 0, firstStays = 0, firstStops = 0;
+		int secondStarts = 0, secondStays = 0, secondStops = 0;
+
+		firstTrigger.TriggerStartEvent += [&firstStarts](Entities::PhysicalObject&) { ++firstStarts; };
+		firstTrigger.TriggerStayEvent += [&firstStays](Entities::PhysicalObject&) { ++firstStays; };
+		firstTrigger.TriggerStopEvent += [&firstStops](Entities::PhysicalObject&) { ++firstStops; };
+
+		secondTrigger.TriggerStartEvent += [&secondStarts](Entities::PhysicalObject&) { ++secondStarts; };
+		secondTrigger.TriggerStayEvent += [&secondStays](Entities::PhysicalObject&) { ++secondStays; };
+		secondTrigger.TriggerStopEvent += [&secondStops](Entities::PhysicalObject&) { ++secondStops; };
+
+		for (int i = 0; i < 5; ++i)
+			engine.Update(kStep);
+
+		Check(firstStarts == 1 && secondStarts == 1, "two overlapping triggers get a single TriggerStart each");
+		Check(firstStays > 1 && secondStays > 1, "two overlapping triggers get TriggerStay every step");
+
+		/* Moving a trigger away ends the overlap */
+		secondTransform.SetLocalPosition(FVector3(2100.0f, 10.0f, 0.0f));
+
+		for (int i = 0; i < 5; ++i)
+			engine.Update(kStep);
+
+		Check(firstStops == 1 && secondStops == 1, "moving a trigger away sends TriggerStop to both triggers");
+
+		const int staysAfterStop = firstStays;
+
+		for (int i = 0; i < 5; ++i)
+			engine.Update(kStep);
+
+		Check(firstStays == staysAfterStop, "no ghost TriggerStay is sent once a trigger overlap is over");
+
+		/* Two triggers respect the collision layers */
+		FTransform thirdTransform(FVector3(2000.0f, 20.0f, 0.0f));
+		Entities::PhysicalBox thirdTrigger(thirdTransform, FVector3(1.0f, 1.0f, 1.0f));
+		thirdTrigger.SetMass(0.0f);
+		thirdTrigger.SetTrigger(true);
+		thirdTrigger.SetLayer(7);
+
+		FTransform fourthTransform(FVector3(2000.0f, 20.0f, 0.0f));
+		Entities::PhysicalBox fourthTrigger(fourthTransform, FVector3(1.0f, 1.0f, 1.0f));
+		fourthTrigger.SetMass(0.0f);
+		fourthTrigger.SetTrigger(true);
+		fourthTrigger.SetLayer(8);
+
+		int fourthStarts = 0;
+		fourthTrigger.TriggerStartEvent += [&fourthStarts](Entities::PhysicalObject&) { ++fourthStarts; };
+
+		engine.SetLayerCollision(7, 8, false);
+
+		for (int i = 0; i < 5; ++i)
+			engine.Update(kStep);
+
+		Check(fourthStarts == 0, "two triggers on layers that do not collide are ignored");
+
+		engine.SetLayerCollision(7, 8, true);
+
+		for (int i = 0; i < 5; ++i)
+			engine.Update(kStep);
+
+		Check(fourthStarts == 1, "two triggers on layers that collide are detected");
 	}
 
 	std::cout << "\n" << (g_failures == 0 ? "all checks passed" : std::to_string(g_failures) + " check(s) failed") << "\n";

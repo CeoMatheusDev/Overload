@@ -307,6 +307,24 @@ void OvCore::Scripting::LuaScriptEngineBase::OnCollisionExit(OvCore::ECS::Compon
 }
 
 template<>
+void OvCore::Scripting::LuaScriptEngineBase::OnContactEnter(OvCore::ECS::Components::Behaviour& p_target, OvCore::ECS::Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact)
+{
+	ExecuteLuaFunction(p_target, "OnCollisionEnter", p_otherObject, p_contact);
+}
+
+template<>
+void OvCore::Scripting::LuaScriptEngineBase::OnContactStay(OvCore::ECS::Components::Behaviour& p_target, OvCore::ECS::Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact)
+{
+	ExecuteLuaFunction(p_target, "OnCollisionStay", p_otherObject, p_contact);
+}
+
+template<>
+void OvCore::Scripting::LuaScriptEngineBase::OnContactExit(OvCore::ECS::Components::Behaviour& p_target, OvCore::ECS::Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact)
+{
+	ExecuteLuaFunction(p_target, "OnCollisionExit", p_otherObject, p_contact);
+}
+
+template<>
 void OvCore::Scripting::LuaScriptEngineBase::OnTriggerEnter(OvCore::ECS::Components::Behaviour& p_target, OvCore::ECS::Components::CPhysicalObject& p_otherObject)
 {
 	ExecuteLuaFunction(p_target, "OnTriggerEnter", p_otherObject);

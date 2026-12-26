@@ -115,6 +115,30 @@ namespace OvCore::ECS::Components
 		virtual void OnCollisionEnter(Components::CPhysicalObject& p_otherObject) override;
 
 		/**
+		* Called when the owner of this behaviour enter in collision with another physical object
+		* (The contact details are given to the script)
+		* @param p_otherObject
+		* @param p_contact
+		*/
+		virtual void OnContactEnter(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact) override;
+
+		/**
+		* Called when the owner of this behaviour is in collision with another physical object
+		* (The contact details are given to the script)
+		* @param p_otherObject
+		* @param p_contact
+		*/
+		virtual void OnContactStay(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact) override;
+
+		/**
+		* Called when the owner of this behaviour exit from collision with another physical object
+		* (The last known contact details are given to the script)
+		* @param p_otherObject
+		* @param p_contact
+		*/
+		virtual void OnContactExit(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact) override;
+
+		/**
 		* Called when the owner of this component is in collision with another physical object
 		* @param p_otherObject
 		*/

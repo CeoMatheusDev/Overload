@@ -432,6 +432,24 @@ void OvCore::ECS::Actor::OnCollisionExit(Components::CPhysicalObject& p_otherObj
 	std::for_each(m_behaviours.begin(), m_behaviours.end(), [&](auto & element) { element.second.OnCollisionExit(p_otherObject); });
 }
 
+void OvCore::ECS::Actor::OnContactEnter(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact)
+{
+	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { if (element->IsEnabled()) element->OnContactEnter(p_otherObject, p_contact); });
+	std::for_each(m_behaviours.begin(), m_behaviours.end(), [&](auto & element) { element.second.OnContactEnter(p_otherObject, p_contact); });
+}
+
+void OvCore::ECS::Actor::OnContactStay(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact)
+{
+	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { if (element->IsEnabled()) element->OnContactStay(p_otherObject, p_contact); });
+	std::for_each(m_behaviours.begin(), m_behaviours.end(), [&](auto & element) { element.second.OnContactStay(p_otherObject, p_contact); });
+}
+
+void OvCore::ECS::Actor::OnContactExit(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact)
+{
+	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { if (element->IsEnabled()) element->OnContactExit(p_otherObject, p_contact); });
+	std::for_each(m_behaviours.begin(), m_behaviours.end(), [&](auto & element) { element.second.OnContactExit(p_otherObject, p_contact); });
+}
+
 void OvCore::ECS::Actor::OnTriggerEnter(Components::CPhysicalObject& p_otherObject)
 {
 	std::for_each(m_components.begin(), m_components.end(), [&](auto element) { if (element->IsEnabled()) element->OnTriggerEnter(p_otherObject); });

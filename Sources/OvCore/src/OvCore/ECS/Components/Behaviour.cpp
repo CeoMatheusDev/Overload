@@ -160,6 +160,21 @@ void OvCore::ECS::Components::Behaviour::OnCollisionExit(Components::CPhysicalOb
 	OVSERVICE(Scripting::ScriptEngine).OnCollisionExit(*this, p_otherObject);
 }
 
+void OvCore::ECS::Components::Behaviour::OnContactEnter(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact)
+{
+	OVSERVICE(Scripting::ScriptEngine).OnContactEnter(*this, p_otherObject, p_contact);
+}
+
+void OvCore::ECS::Components::Behaviour::OnContactStay(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact)
+{
+	OVSERVICE(Scripting::ScriptEngine).OnContactStay(*this, p_otherObject, p_contact);
+}
+
+void OvCore::ECS::Components::Behaviour::OnContactExit(Components::CPhysicalObject& p_otherObject, const OvPhysics::Entities::ContactInfo& p_contact)
+{
+	OVSERVICE(Scripting::ScriptEngine).OnContactExit(*this, p_otherObject, p_contact);
+}
+
 void OvCore::ECS::Components::Behaviour::OnTriggerEnter(Components::CPhysicalObject& p_otherObject)
 {
 	OVSERVICE(Scripting::ScriptEngine).OnTriggerEnter(*this, p_otherObject);
