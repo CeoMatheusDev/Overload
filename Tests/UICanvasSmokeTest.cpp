@@ -29,6 +29,8 @@
 #include <OvCore/ECS/Components/CUIImage.h>
 #include <OvCore/UI/UIBatch.h>
 #include <OvCore/UI/UICanvasCollector.h>
+#include <OvCore/UI/UIFont.h>
+#include <OvCore/ECS/Components/CUIText.h>
 
 using namespace OvCore::ECS;
 using namespace OvCore::ECS::Components;
@@ -358,6 +360,69 @@ static void TestCanvasFrameCollection()
 	CHECK(frame.QuadCount() == 0 && frame.Vertices().empty());
 }
 
+static void TestTextFrame()
+{
+	OvCore::SceneSystem::Scene scene;
+	Actor& canvasActor = scene.CreateActor("TextCanvas");
+	auto& canvas = canvasActor.AddComponent<CCanvas>();
+	canvas.SetReferenceResolution({ 800.0f, 600.0f });
+	canvas.SetMatchWidthOrHeight(0.0f);
+	canvas.SetScreenSize({ 800.0f, 600.0f });
+	StretchWithMargin(canvasActor.AddComponent<CRectTransform>(), 0.0f);
+
+	// Text box of 200x50 centered in the canvas: x in [300, 500], y in [275, 325]
+	Actor& label = scene.CreateActor("Label");
+	label.SetParent(canvasActor);
+	auto& labelRect = label.AddComponent<CRectTransform>();
+	labelRect.SetAnchorMin({ 0.5f, 0.5f });
+	labelRect.SetAnchorMax({ 0.5f, 0.5f });
+	labelRect.SetSizeDelta({ 200.0f, 50.0f });
+	auto& text = label.AddComponent<CUIText>();
+	text.SetFontPath("Resources/Engine/Fonts/Roboto-Regular.ttf");
+	text.SetPixelSize(32);
+	text.SetText("AB");
+
+	auto font = OvCore::UI::UIFont::Load("Resources/Engine/Fonts/Roboto-Regular.ttf", 32);
+	CHECK(font != nullptr);
+	if (!font) return;
+
+	// Fake atlas identity, so the test does not need a GPU texture
+	const OvCore::UI::UIFontResolver resolver = [&](const std::string& p_path, uint32_t p_size) -> OvCore::UI::UIFontHandle
+	{
+		if (p_path == "Resources/Engine/Fonts/Roboto-Regular.ttf" && p_size == 32)
+		{
+			return { font.get(), 7 };
+		}
+		return {};
+	};
+
+	OvCore::UI::UIBatchBuilder frame;
+	OvCore::UI::BuildCanvasFrame(canvasActor, frame, resolver);
+	CHECK(frame.QuadCount() == 2);
+	CHECK(frame.Batches().size() == 1 && frame.Batches()[0].textureKey == 7);
+
+	// Without a resolver, text is skipped
+	OvCore::UI::BuildCanvasFrame(canvasActor, frame);
+	CHECK(frame.QuadCount() == 0);
+
+	// An unresolved font skips the text too
+	OvCore::UI::BuildCanvasFrame(canvasActor, frame, [](const std::string&, uint32_t) { return OvCore::UI::UIFontHandle{}; });
+	CHECK(frame.QuadCount() == 0);
+
+	// Every glyph vertex stays inside the text box (small tolerance for bearings)
+	OvCore::UI::BuildCanvasFrame(canvasActor, frame, resolver);
+	const float minX = (300.0f - 2.0f) / 800.0f * 2.0f - 1.0f, maxX = (500.0f + 2.0f) / 800.0f * 2.0f - 1.0f;
+	const float minY = (275.0f - 2.0f) / 600.0f * 2.0f - 1.0f, maxY = (325.0f + 2.0f) / 600.0f * 2.0f - 1.0f;
+	bool inside = !frame.Vertices().empty();
+	for (const auto& v : frame.Vertices()) inside = inside && v.x >= minX && v.x <= maxX && v.y >= minY && v.y <= maxY;
+	CHECK(inside);
+
+	// Inactive text is skipped
+	label.SetActive(false);
+	OvCore::UI::BuildCanvasFrame(canvasActor, frame, resolver);
+	CHECK(frame.QuadCount() == 0);
+}
+
 int main()
 {
 	TestCanvasScaling();
@@ -368,6 +433,7 @@ int main()
 	TestLegacySceneWithoutUI();
 	TestSafeRemoval();
 	TestCanvasFrameCollection();
+	TestTextFrame();
 
 	std::printf("%d/%d checks passed\n", g_checks - g_failures, g_checks);
 	return g_failures == 0 ? 0 : 1;

@@ -38,7 +38,7 @@ namespace OvCore::UI
 		OvMaths::FVector2 uvMin{ 0.0f, 0.0f };
 		OvMaths::FVector2 uvMax{ 1.0f, 1.0f };
 		uint32_t color = 0xFFFFFFFFu;
-		uint64_t textureKey = 0; // Opaque texture identity; quads with different keys are never merged
+		uint64_t textureKey = 0; // baregl::Texture* of the quad texture, 0 for none; quads with different keys are never merged
 		bool hasClip = false;
 		ResolvedRect clip; // Canvas-space clip rectangle, used when hasClip is true
 	};

@@ -20,6 +20,7 @@
 #include <OvCore/Rendering/SceneRenderer.h>
 #include <OvCore/ECS/Components/CCanvas.h>
 #include <OvCore/UI/UIBatchDrawer.h>
+#include <OvCore/UI/UIFontCache.h>
 #include <OvCore/UI/UICanvasCollector.h>
 #include <OvCore/Rendering/ShadowRenderFeature.h>
 #include <OvCore/Rendering/ShadowRenderPass.h>
@@ -188,18 +189,24 @@ namespace
 			drawable.stateMask.backfaceCulling = false;
 			drawable.stateMask.frontfaceCulling = false;
 
+			const OvCore::UI::UIFontResolver resolveFont = [this](const std::string& p_path, uint32_t p_pixelSize)
+			{
+				const auto entry = m_fonts.Resolve(p_path, p_pixelSize);
+				return OvCore::UI::UIFontHandle{ entry.font, entry.textureKey };
+			};
+
 			for (auto* actor : m_canvases)
 			{
 				const auto* canvas = actor->GetComponent<OvCore::ECS::Components::CCanvas>();
 
-				OvCore::UI::BuildCanvasFrame(*actor, m_uiFrame);
+				OvCore::UI::BuildCanvasFrame(*actor, m_uiFrame, resolveFont);
 
 				m_uiDrawer.Draw(m_uiFrame, canvas->GetCanvasSize(), viewport, [&](const OvCore::UI::UIBatch& p_batch, const OvCore::UI::UIScissorBox& p_scissor)
 				{
 					m_renderer.SetScissor(p_scissor.x, p_scissor.y, p_scissor.width, p_scissor.height);
 
-					// Texture identity is the Texture pointer itself (see UICanvasCollector); 0 means untextured
-					m_canvasMaterial.SetProperty("_UITexture", reinterpret_cast<OvRendering::Resources::Texture*>(p_batch.textureKey));
+					// Texture identity is the baregl::Texture pointer (see UIQuad::textureKey); 0 means untextured
+					m_canvasMaterial.SetProperty("_UITexture", reinterpret_cast<baregl::Texture*>(p_batch.textureKey));
 					m_canvasMaterial.SetProperty("_UIUseTexture", p_batch.textureKey != 0);
 
 					OvRendering::Data::PipelineState pso = p_pso;
@@ -214,6 +221,7 @@ namespace
 		OvCore::UI::UIBatchBuilder m_uiFrame;
 		OvCore::UI::UIBatchDrawer m_uiDrawer;
 		std::vector<OvCore::ECS::Actor*> m_canvases;
+		OvCore::UI::UIFontCache m_fonts;
 	};
 
 	OvRendering::Features::LightingRenderFeature::LightSet FindActiveLights(const OvCore::SceneSystem::Scene& p_scene)
