@@ -5,9 +5,15 @@
 */
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include <OvDebug/Logger.h>
+#include <OvAudio/Resources/Sound.h>
+#include <OvCore/Resources/Material.h>
+#include <OvRendering/Resources/Model.h>
+#include <OvRendering/Resources/Shader.h>
+#include <OvRendering/Resources/Texture.h>
 #include <OvMaths/FVector2.h>
 #include <OvMaths/FVector3.h>
 #include <OvTools/Utils/PathParser.h>
@@ -49,6 +55,33 @@ void BindLuaGlobal(sol::state& p_luaState)
 		"path", &AssetRef::path
 	);
 
+	// Resource types: registered so resource pointers returned by the
+	// managers (Resources.GetModel(...), ...) and consumed by setters
+	// (ModelRenderer:SetModel(...), AudioSource:SetSound(...), ...) round-trip
+	// through Lua with a proper metatable. These type names are registered
+	// BEFORE the AssetRef factory globals below (Model(), Texture(), ...)
+	// overwrite them, exactly like the Actor/ActorRef pattern further down:
+	// the registry keeps the metatable, the global becomes the factory.
+	p_luaState.new_usertype<OvRendering::Resources::Model>("Model",
+		"path", &OvRendering::Resources::Model::path
+	);
+
+	p_luaState.new_usertype<OvRendering::Resources::Texture>("Texture",
+		"path", &OvRendering::Resources::Texture::path
+	);
+
+	p_luaState.new_usertype<OvRendering::Resources::Shader>("Shader",
+		"path", &OvRendering::Resources::Shader::path
+	);
+
+	p_luaState.new_usertype<OvCore::Resources::Material>("Material",
+		"path", &OvCore::Resources::Material::path
+	);
+
+	p_luaState.new_usertype<OvAudio::Resources::Sound>("Sound",
+		"path", &OvAudio::Resources::Sound::path
+	);
+
 	using EFT = OvTools::Utils::PathParser::EFileType;
 	p_luaState["Model"]    = []() { return AssetRef{EFT::MODEL,    ""}; };
 	p_luaState["Texture"]  = []() { return AssetRef{EFT::TEXTURE,  ""}; };
@@ -75,6 +108,32 @@ void BindLuaGlobal(sol::state& p_luaState)
 		"FindActorByTag", &Scene::FindActorByTag,
 		"FindActorsByName", &Scene::FindActorsByName,
 		"FindActorsByTag", &Scene::FindActorsByTag,
+		// Accepts the same 16-digit hex string Actor:GetGUID() returns (a raw
+		// integer would overflow Lua's signed 64-bit integers for large GUIDs)
+		"FindActorByGUID", [](Scene& p_scene, const sol::object& p_guid) -> Actor* {
+			if (p_guid.is<std::string>())
+			{
+				try
+				{
+					return p_scene.FindActorByGUID(std::stoull(p_guid.as<std::string>(), nullptr, 16));
+				}
+				catch (...)
+				{
+					return nullptr;
+				}
+			}
+			if (p_guid.is<uint64_t>())
+			{
+				return p_scene.FindActorByGUID(p_guid.as<uint64_t>());
+			}
+			if (p_guid.is<int64_t>())
+			{
+				return p_scene.FindActorByGUID(static_cast<uint64_t>(p_guid.as<int64_t>()));
+			}
+			return nullptr;
+		},
+		"FindActorByID", &Scene::FindActorByID,
+		"DestroyActor", &Scene::DestroyActor,
 		"CreateActor", sol::overload(
 			sol::resolve<Actor&(void)>(&Scene::CreateActor),
 			sol::resolve<Actor&(const std::string&, const std::string&)>(&Scene::CreateActor)),
@@ -243,6 +302,37 @@ void BindLuaGlobal(sol::state& p_luaState)
 		"LogError", [](const std::string& p_message) { OVLOG_ERROR(p_message); }
 	);
 
+	// Redirect the standard Lua print() to the engine log: stdout is not
+	// visible inside the editor, so prints would otherwise be lost. Arguments
+	// are stringified with Lua's own tostring semantics (honouring __tostring
+	// metamethods such as Vector3's) and joined with tabs, like stock Lua.
+	p_luaState["print"] = [](sol::variadic_args p_args) {
+		lua_State* L = p_args.lua_state();
+		const int count = static_cast<int>(p_args.size());
+		const int base = lua_gettop(L) - count;
+
+		std::string message;
+		for (int i = 1; i <= count; ++i)
+		{
+			const char* str = luaL_tolstring(L, base + i, nullptr);
+			if (i > 1) message += '\t';
+			message += str ? str : "(null)";
+			lua_pop(L, 1);
+		}
+
+		OVLOG(message);
+	};
+
+	// Global timing information, refreshed by the script engine at the start
+	// of every frame (see LuaScriptEngine::OnUpdate). frameCount starts at 0
+	// and increments once per rendered frame while scripts are running.
+	p_luaState.create_named_table("Time",
+		"deltaTime", 0.0f,
+		"fixedDeltaTime", 1.0f / 60.0f,
+		"elapsedTime", 0.0f,
+		"frameCount", 0
+	);
+
 	p_luaState.create_named_table("Inputs",
 		"GetKeyDown", [](EKey p_key) { return OVSERVICE(InputManager).IsKeyPressed(p_key); },
 		"GetKeyUp", [](EKey p_key) { return OVSERVICE(InputManager).IsKeyReleased(p_key); },
@@ -251,6 +341,26 @@ void BindLuaGlobal(sol::state& p_luaState)
 		"GetMouseButtonUp", [](EMouseButton p_button) { return OVSERVICE(InputManager).IsMouseButtonReleased(p_button); },
 		"GetMouseButton", [](EMouseButton p_button) { return OVSERVICE(InputManager).GetMouseButtonState(p_button) == EMouseButtonState::MOUSE_DOWN; },
 		"GetMousePos", []() { return OvCore::Helpers::InputHelpers::GetMousePosition(); },
+		"GetMouseDelta", []() {
+			// Frame-to-frame mouse movement, essential for first-person style
+			// cameras. Computed here because the input manager only exposes
+			// absolute positions. The first call after startup returns (0, 0)
+			// to avoid a spike from the default origin.
+			static FVector2 lastPos{ 0.0f, 0.0f };
+			static bool initialized = false;
+
+			const auto pos = OvCore::Helpers::InputHelpers::GetMousePosition();
+			if (!initialized)
+			{
+				lastPos = pos;
+				initialized = true;
+				return FVector2(0.0f, 0.0f);
+			}
+
+			const auto delta = pos - lastPos;
+			lastPos = pos;
+			return delta;
+		},
 		"GetViewportSize", []() { return OvCore::Helpers::InputHelpers::GetViewportSize(); },
 		"GetMouseScroll", []() {
 			const auto scroll = OVSERVICE(InputManager).GetMouseScroll();
@@ -283,10 +393,24 @@ void BindLuaGlobal(sol::state& p_luaState)
 
 	p_luaState.new_usertype<PhysicsWrapper::RaycastHit>("RaycastHit",
 		"FirstResultObject", &PhysicsWrapper::RaycastHit::FirstResultObject,
-		"ResultObjects", &PhysicsWrapper::RaycastHit::ResultObjects
+		"ResultObjects", &PhysicsWrapper::RaycastHit::ResultObjects,
+		"HitPoint", &PhysicsWrapper::RaycastHit::HitPoint,
+		"HitNormal", &PhysicsWrapper::RaycastHit::HitNormal,
+		"HitDistance", &PhysicsWrapper::RaycastHit::HitDistance
 	);
 
+	// Distance and filter mask are optional: Physics.Raycast(origin, direction)
+	// uses a 100-unit range against all bodies, Physics.Raycast(origin,
+	// direction, distance, mask) matches the C++ PhysicsWrapper signature.
 	p_luaState.create_named_table("Physics",
-		"Raycast", [](const OvMaths::FVector3& p_origin, const OvMaths::FVector3& p_direction, float p_distance) { return PhysicsWrapper::Raycast(p_origin, p_direction, p_distance); }
+		"Raycast", [](const OvMaths::FVector3& p_origin, const OvMaths::FVector3& p_direction, std::optional<float> p_distance, std::optional<int> p_filterMask) {
+			return PhysicsWrapper::Raycast(p_origin, p_direction, p_distance.value_or(100.0f), p_filterMask.value_or(-1));
+		},
+		"SphereCast", [](const OvMaths::FVector3& p_origin, const OvMaths::FVector3& p_direction, float p_radius, std::optional<float> p_distance, std::optional<int> p_filterMask) {
+			return PhysicsWrapper::SphereCast(p_origin, p_direction, p_radius, p_distance.value_or(100.0f), p_filterMask.value_or(-1));
+		},
+		"OverlapSphere", [](const OvMaths::FVector3& p_center, float p_radius, std::optional<int> p_filterMask) {
+			return PhysicsWrapper::OverlapSphere(p_center, p_radius, p_filterMask.value_or(-1));
+		}
 	);
 }

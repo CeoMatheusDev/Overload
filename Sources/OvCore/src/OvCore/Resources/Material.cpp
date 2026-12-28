@@ -125,6 +125,8 @@ void OvCore::Resources::Material::OnSerialize(tinyxml2::XMLDocument& p_doc, tiny
 
 void OvCore::Resources::Material::OnDeserialize(tinyxml2::XMLDocument& p_doc, tinyxml2::XMLNode* p_node)
 {
+	if (!p_node) return;
+
 	using namespace OvCore::Helpers;
 
 	tinyxml2::XMLNode* settingsNode = p_node->FirstChildElement("settings");
@@ -169,6 +171,7 @@ void OvCore::Resources::Material::OnDeserialize(tinyxml2::XMLDocument& p_doc, ti
 				if (const auto uniformNameElement = uniform->FirstChildElement("name"))
 				{
 					const auto propName = uniformNameElement->GetText();
+					if (!propName) continue;
 
 					// Make sure that there is a property with the same name.
 					// The type of the property value will be used to determine which type to deserialize.

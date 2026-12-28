@@ -153,17 +153,27 @@ void OvCore::ECS::Components::CMaterialRenderer::OnSerialize(tinyxml2::XMLDocume
 
 void OvCore::ECS::Components::CMaterialRenderer::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLNode* materialsRoot = p_node->FirstChildElement("materials");
 	if (materialsRoot)
 	{
 		tinyxml2::XMLElement* currentMaterial = materialsRoot->FirstChildElement("material");
 
-		uint8_t materialIndex = 0;
+		uint32_t materialIndex = 0;
 
 		while (currentMaterial)
 		{
-			if (auto material = Global::ServiceLocator::Get<ResourceManagement::MaterialManager>()[currentMaterial->GetText()])
-				m_materials[materialIndex] = material;
+			/* Guard against malformed files: missing text, or more materials than the array can hold */
+			if (materialIndex < m_materials.size())
+			{
+				if (const char* text = currentMaterial->GetText(); text)
+				{
+					if (auto material = Global::ServiceLocator::Get<ResourceManagement::MaterialManager>()[text])
+						m_materials[materialIndex] = material;
+				}
+			}
+
 
 			currentMaterial = currentMaterial->NextSiblingElement("material");
 			++materialIndex;

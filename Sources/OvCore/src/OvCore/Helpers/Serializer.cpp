@@ -4,6 +4,7 @@
 * @licence: MIT
 */
 
+#include <cstdio>
 #include <string>
 
 #include <tinyxml2.h>
@@ -16,8 +17,40 @@
 #include <OvCore/Global/ServiceLocator.h>
 #include <OvCore/Helpers/Serializer.h>
 
+namespace
+{
+	/// Writes a float with enough significant digits (9) to round-trip bit-exactly.
+	/// tinyxml2's built-in float conversion only uses %.8g, which can lose precision
+	/// across repeated save/load cycles.
+	void SetFloatText(tinyxml2::XMLElement* p_element, float p_value)
+	{
+		char buffer[32];
+		std::snprintf(buffer, sizeof(buffer), "%.9g", static_cast<double>(p_value));
+		p_element->SetText(buffer);
+	}
+
+	/// Parses an unsigned 64-bit integer without throwing on malformed content
+	bool TryParseUInt64(const char* p_text, uint64_t& p_out)
+	{
+		if (!p_text)
+			return false;
+
+		try
+		{
+			p_out = std::stoull(p_text);
+			return true;
+		}
+		catch (...)
+		{
+			return false;
+		}
+	}
+}
+
 void OvCore::Helpers::Serializer::SerializeBoolean(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, bool p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLElement* element = p_doc.NewElement(p_name.c_str());
 	element->SetText(p_value);
 	p_node->InsertEndChild(element);
@@ -25,6 +58,8 @@ void OvCore::Helpers::Serializer::SerializeBoolean(tinyxml2::XMLDocument & p_doc
 
 void OvCore::Helpers::Serializer::SerializeString(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, const std::string & p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLElement* element = p_doc.NewElement(p_name.c_str());
 	element->SetText(p_value.c_str());
 	p_node->InsertEndChild(element);
@@ -32,13 +67,17 @@ void OvCore::Helpers::Serializer::SerializeString(tinyxml2::XMLDocument & p_doc,
 
 void OvCore::Helpers::Serializer::SerializeFloat(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, float p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLElement* element = p_doc.NewElement(p_name.c_str());
-	element->SetText(p_value);
+	SetFloatText(element, p_value);
 	p_node->InsertEndChild(element);
 }
 
 void OvCore::Helpers::Serializer::SerializeDouble(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, double p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLElement* element = p_doc.NewElement(p_name.c_str());
 	element->SetText(p_value);
 	p_node->InsertEndChild(element);
@@ -46,6 +85,8 @@ void OvCore::Helpers::Serializer::SerializeDouble(tinyxml2::XMLDocument & p_doc,
 
 void OvCore::Helpers::Serializer::SerializeInt(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, int p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLElement* element = p_doc.NewElement(p_name.c_str());
 	element->SetText(p_value);
 	p_node->InsertEndChild(element);
@@ -53,6 +94,8 @@ void OvCore::Helpers::Serializer::SerializeInt(tinyxml2::XMLDocument & p_doc, ti
 
 void OvCore::Helpers::Serializer::SerializeUint32(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, uint32_t p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLElement* element = p_doc.NewElement(p_name.c_str());
 	element->SetText(p_value);
 	p_node->InsertEndChild(element);
@@ -60,6 +103,8 @@ void OvCore::Helpers::Serializer::SerializeUint32(tinyxml2::XMLDocument & p_doc,
 
 void OvCore::Helpers::Serializer::SerializeInt64(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, int64_t p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLElement* element = p_doc.NewElement(p_name.c_str());
 	element->SetText(p_value);
 	p_node->InsertEndChild(element);
@@ -67,6 +112,8 @@ void OvCore::Helpers::Serializer::SerializeInt64(tinyxml2::XMLDocument & p_doc, 
 
 void OvCore::Helpers::Serializer::SerializeUInt64(tinyxml2::XMLDocument& p_doc, tinyxml2::XMLNode* p_node, const std::string& p_name, uint64_t p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLElement* element = p_doc.NewElement(p_name.c_str());
 	element->SetText(std::to_string(p_value).c_str());
 	p_node->InsertEndChild(element);
@@ -74,148 +121,174 @@ void OvCore::Helpers::Serializer::SerializeUInt64(tinyxml2::XMLDocument& p_doc, 
 
 void OvCore::Helpers::Serializer::SerializeVec2(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, const OvMaths::FVector2 & p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLNode* element = p_doc.NewElement(p_name.c_str());
 	p_node->InsertEndChild(element);
 
 	tinyxml2::XMLElement* x = p_doc.NewElement("x");
-	x->SetText(p_value.x);
+	SetFloatText(x, p_value.x);
 	element->InsertEndChild(x);
 
 	tinyxml2::XMLElement* y = p_doc.NewElement("y");
-	y->SetText(p_value.y);
+	SetFloatText(y, p_value.y);
 	element->InsertEndChild(y);
 }
 
 void OvCore::Helpers::Serializer::SerializeVec3(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, const OvMaths::FVector3 & p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLNode* element = p_doc.NewElement(p_name.c_str());
 	p_node->InsertEndChild(element);
 
 	tinyxml2::XMLElement* x = p_doc.NewElement("x");
-	x->SetText(p_value.x);
+	SetFloatText(x, p_value.x);
 	element->InsertEndChild(x);
 
 	tinyxml2::XMLElement* y = p_doc.NewElement("y");
-	y->SetText(p_value.y);
+	SetFloatText(y, p_value.y);
 	element->InsertEndChild(y);
 
 	tinyxml2::XMLElement* z = p_doc.NewElement("z");
-	z->SetText(p_value.z);
+	SetFloatText(z, p_value.z);
 	element->InsertEndChild(z);
 }
 
 void OvCore::Helpers::Serializer::SerializeVec4(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, const OvMaths::FVector4 & p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLNode* element = p_doc.NewElement(p_name.c_str());
 	p_node->InsertEndChild(element);
 
 	tinyxml2::XMLElement* x = p_doc.NewElement("x");
-	x->SetText(p_value.x);
+	SetFloatText(x, p_value.x);
 	element->InsertEndChild(x);
 
 	tinyxml2::XMLElement* y = p_doc.NewElement("y");
-	y->SetText(p_value.y);
+	SetFloatText(y, p_value.y);
 	element->InsertEndChild(y);
 
 	tinyxml2::XMLElement* z = p_doc.NewElement("z");
-	z->SetText(p_value.z);
+	SetFloatText(z, p_value.z);
 	element->InsertEndChild(z);
 
 	tinyxml2::XMLElement* w = p_doc.NewElement("w");
-	w->SetText(p_value.w);
+	SetFloatText(w, p_value.w);
 	element->InsertEndChild(w);
 }
 
 void OvCore::Helpers::Serializer::SerializeMat4(tinyxml2::XMLDocument& p_doc, tinyxml2::XMLNode* p_node, const std::string& p_name, const OvMaths::FMatrix4& p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLNode* node = p_doc.NewElement(p_name.c_str());
 	p_node->InsertEndChild(node);
 
 	for (uint32_t i = 0; i < 16; ++i)
 	{
 		tinyxml2::XMLElement* element = p_doc.NewElement(("d" + std::to_string(i)).c_str());
-		element->SetText(p_value.data[i]);
+		SetFloatText(element, p_value.data[i]);
 		node->InsertEndChild(element);
 	}
 }
 
 void OvCore::Helpers::Serializer::SerializeQuat(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, const OvMaths::FQuaternion & p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLNode* element = p_doc.NewElement(p_name.c_str());
 	p_node->InsertEndChild(element);
 
 	tinyxml2::XMLElement* x = p_doc.NewElement("x");
-	x->SetText(p_value.x);
+	SetFloatText(x, p_value.x);
 	element->InsertEndChild(x);
 
 	tinyxml2::XMLElement* y = p_doc.NewElement("y");
-	y->SetText(p_value.y);
+	SetFloatText(y, p_value.y);
 	element->InsertEndChild(y);
 
 	tinyxml2::XMLElement* z = p_doc.NewElement("z");
-	z->SetText(p_value.z);
+	SetFloatText(z, p_value.z);
 	element->InsertEndChild(z);
 
 	tinyxml2::XMLElement* w = p_doc.NewElement("w");
-	w->SetText(p_value.w);
+	SetFloatText(w, p_value.w);
 	element->InsertEndChild(w);
 }
 
 void OvCore::Helpers::Serializer::SerializeColor(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, const OvUI::Types::Color & p_value)
 {
+	if (!p_node) return;
+
 	tinyxml2::XMLNode* element = p_doc.NewElement(p_name.c_str());
 	p_node->InsertEndChild(element);
 
 	tinyxml2::XMLElement* r = p_doc.NewElement("r");
-	r->SetText(p_value.r);
+	SetFloatText(r, p_value.r);
 	element->InsertEndChild(r);
 
 	tinyxml2::XMLElement* g = p_doc.NewElement("g");
-	g->SetText(p_value.g);
+	SetFloatText(g, p_value.g);
 	element->InsertEndChild(g);
 
 	tinyxml2::XMLElement* b = p_doc.NewElement("b");
-	b->SetText(p_value.b);
+	SetFloatText(b, p_value.b);
 	element->InsertEndChild(b);
 
 	tinyxml2::XMLElement* a = p_doc.NewElement("a");
-	a->SetText(p_value.a);
+	SetFloatText(a, p_value.a);
 	element->InsertEndChild(a);
 }
 
 void OvCore::Helpers::Serializer::SerializeModel(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvRendering::Resources::Model * p_value)
 {
+	if (!p_node) return;
+
 	SerializeString(p_doc, p_node, p_name.c_str(), p_value ? p_value->path : "?");
 }
 
 void OvCore::Helpers::Serializer::SerializeTexture(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvRendering::Resources::Texture * p_value)
 {
+	if (!p_node) return;
+
 	SerializeString(p_doc, p_node, p_name.c_str(), p_value ? p_value->path : "?");
 }
 
 void OvCore::Helpers::Serializer::SerializeShader(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvRendering::Resources::Shader * p_value)
 {
+	if (!p_node) return;
+
 	SerializeString(p_doc, p_node, p_name.c_str(), p_value ? p_value->path : "?");
 }
 
 void OvCore::Helpers::Serializer::DeserializeBoolean(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, bool & p_out)
 {
+	if (!p_node) return;
+
 	if (auto element = p_node->FirstChildElement(p_name.c_str()); element)
 		element->QueryBoolText(&p_out);
 }
 
 void OvCore::Helpers::Serializer::SerializeMaterial(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvCore::Resources::Material * p_value)
 {
+	if (!p_node) return;
+
 	SerializeString(p_doc, p_node, p_name.c_str(), p_value ? p_value->path : "?");
 }
 
 void OvCore::Helpers::Serializer::SerializeSound(tinyxml2::XMLDocument& p_doc, tinyxml2::XMLNode* p_node, const std::string& p_name, OvAudio::Resources::Sound* p_value)
 {
+	if (!p_node) return;
+
 	SerializeString(p_doc, p_node, p_name.c_str(), p_value ? p_value->path : "?");
 }
 
 void OvCore::Helpers::Serializer::DeserializeString(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, std::string & p_out)
 {
+	if (!p_node) return;
+
 	if (auto element = p_node->FirstChildElement(p_name.c_str()); element)
 	{
 		const char* result = element->GetText();
@@ -225,43 +298,56 @@ void OvCore::Helpers::Serializer::DeserializeString(tinyxml2::XMLDocument & p_do
 
 void OvCore::Helpers::Serializer::DeserializeFloat(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, float & p_out)
 {
+	if (!p_node) return;
+
 	if (auto element = p_node->FirstChildElement(p_name.c_str()); element)
 		element->QueryFloatText(&p_out);
 }
 
 void OvCore::Helpers::Serializer::DeserializeDouble(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, double & p_out)
 {
+	if (!p_node) return;
+
 	if (auto element = p_node->FirstChildElement(p_name.c_str()); element)
 		element->QueryDoubleText(&p_out);
 }
 
 void OvCore::Helpers::Serializer::DeserializeInt(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, int & p_out)
 {
+	if (!p_node) return;
+
 	if (auto element = p_node->FirstChildElement(p_name.c_str()); element)
 		element->QueryIntText(&p_out);
 }
 
 void OvCore::Helpers::Serializer::DeserializeUint32(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, uint32_t& p_out)
 {
+	if (!p_node) return;
+
 	if (auto element = p_node->FirstChildElement(p_name.c_str()); element)
 		element->QueryUnsignedText(&p_out);
 }
 
 void OvCore::Helpers::Serializer::DeserializeInt64(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, int64_t & p_out)
 {
+	if (!p_node) return;
+
 	if (auto element = p_node->FirstChildElement(p_name.c_str()); element)
 		element->QueryInt64Text(&p_out);
 }
 
 void OvCore::Helpers::Serializer::DeserializeUInt64(tinyxml2::XMLDocument& p_doc, tinyxml2::XMLNode* p_node, const std::string& p_name, uint64_t& p_out)
 {
+	if (!p_node) return;
+
 	if (auto element = p_node->FirstChildElement(p_name.c_str()); element)
-		if (const char* text = element->GetText())
-			p_out = std::stoull(text);
+		TryParseUInt64(element->GetText(), p_out);
 }
 
 void OvCore::Helpers::Serializer::DeserializeVec2(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvMaths::FVector2 & p_out)
 {
+	if (!p_node) return;
+
 	if (auto node = p_node->FirstChildElement(p_name.c_str()); node)
 	{
 		if (auto element = node->FirstChildElement("x"); element)
@@ -274,6 +360,8 @@ void OvCore::Helpers::Serializer::DeserializeVec2(tinyxml2::XMLDocument & p_doc,
 
 void OvCore::Helpers::Serializer::DeserializeVec3(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvMaths::FVector3 & p_out)
 {
+	if (!p_node) return;
+
 	if (auto node = p_node->FirstChildElement(p_name.c_str()); node)
 	{
 		if (auto element = node->FirstChildElement("x"); element)
@@ -289,6 +377,8 @@ void OvCore::Helpers::Serializer::DeserializeVec3(tinyxml2::XMLDocument & p_doc,
 
 void OvCore::Helpers::Serializer::DeserializeVec4(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvMaths::FVector4 & p_out)
 {
+	if (!p_node) return;
+
 	if (auto node = p_node->FirstChildElement(p_name.c_str()); node)
 	{
 		if (auto element = node->FirstChildElement("x"); element)
@@ -307,6 +397,8 @@ void OvCore::Helpers::Serializer::DeserializeVec4(tinyxml2::XMLDocument & p_doc,
 
 void OvCore::Helpers::Serializer::DeserializeMat4(tinyxml2::XMLDocument& p_doc, tinyxml2::XMLNode* p_node, const std::string& p_name, OvMaths::FMatrix4& p_out)
 {
+	if (!p_node) return;
+
 	if (auto node = p_node->FirstChildElement(p_name.c_str()); node)
 	{
 		for (uint32_t i = 0; i < 16; ++i)
@@ -319,6 +411,8 @@ void OvCore::Helpers::Serializer::DeserializeMat4(tinyxml2::XMLDocument& p_doc, 
 
 void OvCore::Helpers::Serializer::DeserializeQuat(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvMaths::FQuaternion & p_out)
 {
+	if (!p_node) return;
+
 	if (auto node = p_node->FirstChildElement(p_name.c_str()); node)
 	{
 		if (auto element = node->FirstChildElement("x"); element)
@@ -337,6 +431,8 @@ void OvCore::Helpers::Serializer::DeserializeQuat(tinyxml2::XMLDocument & p_doc,
 
 void OvCore::Helpers::Serializer::DeserializeColor(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvUI::Types::Color & p_out)
 {
+	if (!p_node) return;
+
 	if (auto node = p_node->FirstChildElement(p_name.c_str()); node)
 	{
 		if (auto element = node->FirstChildElement("r"); element)
@@ -348,13 +444,18 @@ void OvCore::Helpers::Serializer::DeserializeColor(tinyxml2::XMLDocument & p_doc
 		if (auto element = node->FirstChildElement("b"); element)
 			element->QueryFloatText(&p_out.b);
 
-		if (auto element = node->FirstChildElement("q"); element)
+		// Alpha is serialized as "a" (older or hand-edited files may use "q")
+		if (auto element = node->FirstChildElement("a"); element)
+			element->QueryFloatText(&p_out.a);
+		else if (auto element = node->FirstChildElement("q"); element)
 			element->QueryFloatText(&p_out.a);
 	}
 }
 
 void OvCore::Helpers::Serializer::DeserializeModel(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvRendering::Resources::Model *& p_out)
 {
+	if (!p_node) return;
+
 	if (std::string path = DeserializeString(p_doc, p_node, p_name.c_str()); path != "?" && path != "")
 		p_out = OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::ModelManager>().GetResource(path);
 	else
@@ -363,6 +464,8 @@ void OvCore::Helpers::Serializer::DeserializeModel(tinyxml2::XMLDocument & p_doc
 
 void OvCore::Helpers::Serializer::DeserializeTexture(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvRendering::Resources::Texture *& p_out)
 {
+	if (!p_node) return;
+
 	if (std::string path = DeserializeString(p_doc, p_node, p_name.c_str()); path != "?" && path != "")
 		p_out = OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::TextureManager>().GetResource(path);
 	else
@@ -371,6 +474,8 @@ void OvCore::Helpers::Serializer::DeserializeTexture(tinyxml2::XMLDocument & p_d
 
 void OvCore::Helpers::Serializer::DeserializeShader(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvRendering::Resources::Shader *& p_out)
 {
+	if (!p_node) return;
+
 	if (std::string path = DeserializeString(p_doc, p_node, p_name.c_str()); path != "?" && path != "")
 		p_out = OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::ShaderManager>().GetResource(path);
 	else
@@ -379,6 +484,8 @@ void OvCore::Helpers::Serializer::DeserializeShader(tinyxml2::XMLDocument & p_do
 
 void OvCore::Helpers::Serializer::DeserializeMaterial(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name, OvCore::Resources::Material *& p_out)
 {
+	if (!p_node) return;
+
 	if (std::string path = DeserializeString(p_doc, p_node, p_name.c_str()); path != "?" && path != "")
 		p_out = OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::MaterialManager>().GetResource(path);
 	else
@@ -387,6 +494,8 @@ void OvCore::Helpers::Serializer::DeserializeMaterial(tinyxml2::XMLDocument & p_
 
 void OvCore::Helpers::Serializer::DeserializeSound(tinyxml2::XMLDocument& p_doc, tinyxml2::XMLNode* p_node, const std::string& p_name, OvAudio::Resources::Sound*& p_out)
 {
+	if (!p_node) return;
+
 	if (std::string path = DeserializeString(p_doc, p_node, p_name.c_str()); path != "?" && path != "")
 		p_out = OvCore::Global::ServiceLocator::Get<OvCore::ResourceManagement::SoundManager>().GetResource(path);
 	else
@@ -395,7 +504,7 @@ void OvCore::Helpers::Serializer::DeserializeSound(tinyxml2::XMLDocument& p_doc,
 
 bool OvCore::Helpers::Serializer::DeserializeBoolean(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	bool result;
+	bool result = false;
 	DeserializeBoolean(p_doc, p_node, p_name, result);
 	return result;
 }
@@ -409,35 +518,35 @@ std::string OvCore::Helpers::Serializer::DeserializeString(tinyxml2::XMLDocument
 
 float OvCore::Helpers::Serializer::DeserializeFloat(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	float result;
+	float result = 0.0f;
 	DeserializeFloat(p_doc, p_node, p_name, result);
 	return result;
 }
 
 double OvCore::Helpers::Serializer::DeserializeDouble(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	double result;
+	double result = 0.0;
 	DeserializeDouble(p_doc, p_node, p_name, result);
 	return result;
 }
 
 int OvCore::Helpers::Serializer::DeserializeInt(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	int result;
+	int result = 0;
 	DeserializeInt(p_doc, p_node, p_name, result);
 	return result;
 }
 
 uint32_t OvCore::Helpers::Serializer::DeserializeUint32(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	uint32_t result;
+	uint32_t result = 0;
 	DeserializeUint32(p_doc, p_node, p_name, result);
 	return result;
 }
 
 int64_t OvCore::Helpers::Serializer::DeserializeInt64(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	int64_t result;
+	int64_t result = 0;
 	DeserializeInt64(p_doc, p_node, p_name, result);
 	return result;
 }
@@ -451,77 +560,77 @@ uint64_t OvCore::Helpers::Serializer::DeserializeUInt64(tinyxml2::XMLDocument& p
 
 OvMaths::FVector2 OvCore::Helpers::Serializer::DeserializeVec2(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	OvMaths::FVector2 result;
+	OvMaths::FVector2 result{};
 	DeserializeVec2(p_doc, p_node, p_name, result);
 	return result;
 }
 
 OvMaths::FVector3 OvCore::Helpers::Serializer::DeserializeVec3(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	OvMaths::FVector3 result;
+	OvMaths::FVector3 result{};
 	DeserializeVec3(p_doc, p_node, p_name, result);
 	return result;
 }
 
 OvMaths::FVector4 OvCore::Helpers::Serializer::DeserializeVec4(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	OvMaths::FVector4 result;
+	OvMaths::FVector4 result{};
 	DeserializeVec4(p_doc, p_node, p_name, result);
 	return result;
 }
 
 OvMaths::FMatrix4 OvCore::Helpers::Serializer::DeserializeMat4(tinyxml2::XMLDocument& p_doc, tinyxml2::XMLNode* p_node, const std::string& p_name)
 {
-	OvMaths::FMatrix4 result;
+	OvMaths::FMatrix4 result{};
 	DeserializeMat4(p_doc, p_node, p_name, result);
 	return result;
 }
 
 OvMaths::FQuaternion OvCore::Helpers::Serializer::DeserializeQuat(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	OvMaths::FQuaternion result;
+	OvMaths::FQuaternion result{};
 	DeserializeQuat(p_doc, p_node, p_name, result);
 	return result;
 }
 
 OvUI::Types::Color OvCore::Helpers::Serializer::DeserializeColor(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	OvUI::Types::Color result;
+	OvUI::Types::Color result{};
 	DeserializeColor(p_doc, p_node, p_name, result);
 	return result;
 }
 
 OvRendering::Resources::Model* OvCore::Helpers::Serializer::DeserializeModel(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	OvRendering::Resources::Model* result;
+	OvRendering::Resources::Model* result = nullptr;
 	DeserializeModel(p_doc, p_node, p_name, result);
 	return result;
 }
 
 OvRendering::Resources::Texture* OvCore::Helpers::Serializer::DeserializeTexture(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	OvRendering::Resources::Texture* result;
+	OvRendering::Resources::Texture* result = nullptr;
 	DeserializeTexture(p_doc, p_node, p_name, result);
 	return result;
 }
 
 OvRendering::Resources::Shader* OvCore::Helpers::Serializer::DeserializeShader(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	OvRendering::Resources::Shader* result;
+	OvRendering::Resources::Shader* result = nullptr;
 	DeserializeShader(p_doc, p_node, p_name, result);
 	return result;
 }
 
 OvCore::Resources::Material * OvCore::Helpers::Serializer::DeserializeMaterial(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node, const std::string & p_name)
 {
-	OvCore::Resources::Material* result;
+	OvCore::Resources::Material* result = nullptr;
 	DeserializeMaterial(p_doc, p_node, p_name, result);
 	return result;
 }
 
 OvAudio::Resources::Sound* OvCore::Helpers::Serializer::DeserializeSound(tinyxml2::XMLDocument& p_doc, tinyxml2::XMLNode* p_node, const std::string& p_name)
 {
-	OvAudio::Resources::Sound* result;
+	OvAudio::Resources::Sound* result = nullptr;
 	DeserializeSound(p_doc, p_node, p_name, result);
 	return result;
 }

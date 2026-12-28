@@ -4,33 +4,39 @@ float SampleShadow(sampler2D shadowMap, vec3 projCoords, float bias)
     return 1.0 - step(projCoords.z - bias, depth);
 }
 
-// Distance fade for shadows to appear smoothly
+// Distance fade for shadows to appear smoothly near the shadow map borders.
+// Only the light-space XY distance matters: including Z (as before) made the
+// fade depend on the fragment depth, prematurely washing out distant (but
+// centered) shadows.
 float CalculateShadowFalloff(vec3 projCoords, float intensity)
 {
-    projCoords.z = clamp(projCoords.z, 0.5, 1.0); // Prevents falloff when the light source is close to a shadow caster
-    const float dist = (0.5 - clamp(distance(projCoords, vec3(0.5)), 0.0, 0.5)) * 2.0;
+    const float dist = (0.5 - clamp(distance(projCoords.xy, vec2(0.5)), 0.0, 0.5)) * 2.0;
     return 1.0 - pow(1.0 - dist, intensity);
 }
 
-// PCF (Percentage-Closer Filtering) shadows => AKA Soft Shadows
+// PCF (Percentage-Closer Filtering) shadows with a per-pixel rotated tap
+// pattern (screen-space hash). Rotating the 3x3 kernel breaks up the banding
+// artifacts of a fixed axis-aligned kernel while keeping the same tap count.
 float CalculateSoftShadow(sampler2D shadowMap, vec3 projCoords, float bias, float texelSize)
 {
-    const int range = 1;
-    const float invSamples = 1.0 / pow((range * 2 + 1), 2);
+    const float hash = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    const float angle = hash * 3.14159265;
+    const float cosAngle = cos(angle);
+    const float sinAngle = sin(angle);
+    const mat2 rotation = mat2(cosAngle, sinAngle, -sinAngle, cosAngle);
 
     float shadow = 0.0;
 
-    for (int x = -range; x <= range; ++x)
+    for (int x = -1; x <= 1; ++x)
     {
-        for (int y = -range; y <= range; ++y)
+        for (int y = -1; y <= 1; ++y)
         {
-            const vec2 offset = vec2(x, y) * texelSize;
-            const vec3 offsettedProjCoords = vec3(projCoords.xy + offset, projCoords.z);
-            shadow += SampleShadow(shadowMap, offsettedProjCoords, bias);
+            const vec2 offset = rotation * (vec2(x, y) * texelSize);
+            shadow += SampleShadow(shadowMap, vec3(projCoords.xy + offset, projCoords.z), bias);
         }
     }
 
-    return shadow * invSamples;
+    return shadow / 9.0;
 }
 
 // Default shadow calculation
@@ -39,23 +45,50 @@ float CalculateHardShadow(sampler2D shadowMap, vec3 projCoords, float bias)
     return SampleShadow(shadowMap, projCoords, bias);
 }
 
-float CalculateShadowBias(vec3 normal, vec3 lightDir, float texelSize)
+// Slope-scaled depth bias, in normalized shadow-map depth units.
+// texelWorldSize is the world-space size of a shadow texel and depthPerWorld
+// converts a world-space offset along the light direction into depth units,
+// so the bias automatically adapts to the shadow camera setup (area size,
+// resolution and near/far range) instead of assuming a fixed depth range.
+float CalculateShadowBias(vec3 normal, vec3 lightDir, float texelWorldSize, float depthPerWorld)
 {
-    const float bias = 0.001;
-    const float k = bias * (texelSize * 8096);
-    return max(k * (1.0 - dot(normal, lightDir)), k);
+    const vec3 L = normalize(-lightDir); // lightDir points from the light towards the scene
+    const float ndotl = clamp(dot(normal, L), 0.0, 1.0);
+    const float slope = clamp((1.0 - ndotl) / max(ndotl, 0.001), 0.0, 3.0);
+    const float bias = texelWorldSize * depthPerWorld * (1.0 + slope);
+    return clamp(bias, 0.0, 0.005);
 }
 
-float CalculateShadow(vec4 fragPosLightSpace, sampler2D shadowMap, vec3 normal, vec3 lightDir)
+float CalculateShadow(vec3 fragPos, vec3 normal, vec3 lightDir, mat4 lightSpaceMatrix, sampler2D shadowMap)
 {
-    const float texelSize = 1.0 / vec2(textureSize(shadowMap, 0)).x;
+    const vec2 shadowResolution = vec2(textureSize(shadowMap, 0));
+    const float texelSize = 1.0 / shadowResolution.x;
+
+    // Recover the shadow camera scales from the orthographic light-space
+    // matrix rows: their lengths are 1/halfWidth, 1/halfHeight and
+    // 2/(far - near) respectively.
+    const float invHalfWidth = length(vec3(lightSpaceMatrix[0][0], lightSpaceMatrix[1][0], lightSpaceMatrix[2][0]));
+    const float invHalfHeight = length(vec3(lightSpaceMatrix[0][1], lightSpaceMatrix[1][1], lightSpaceMatrix[2][1]));
+    const float invDepthRange = length(vec3(lightSpaceMatrix[0][2], lightSpaceMatrix[1][2], lightSpaceMatrix[2][2]));
+
+    const float texelWorldSize = max(
+        2.0 / max(invHalfWidth * shadowResolution.x, 0.001),
+        2.0 / max(invHalfHeight * shadowResolution.y, 0.001));
+    const float depthPerWorld = invDepthRange * 0.5;
+
+    // Normal offset: shift the sampling position along the fragment normal by
+    // roughly one shadow texel. This is the most robust shadow-acne fix for
+    // curved surfaces and complements the slope-scaled depth bias below.
+    const vec3 offsetPos = fragPos + normalize(normal) * texelWorldSize;
+
+    const vec4 fragPosLightSpace = lightSpaceMatrix * vec4(offsetPos, 1.0);
     const vec3 projCoords = (fragPosLightSpace.xyz / fragPosLightSpace.w) * 0.5 + 0.5;
 
-    if (projCoords.z > 1.0) return 0.0;
+    if (projCoords.z > 1.0 || projCoords.z < 0.0) return 0.0;
 
-    float bias = CalculateShadowBias(normal, lightDir, texelSize);
+    const float bias = CalculateShadowBias(normal, lightDir, texelWorldSize, depthPerWorld);
     float shadow = CalculateSoftShadow(shadowMap, projCoords, bias, texelSize);
-    
+
     shadow *= CalculateShadowFalloff(projCoords, 8);
 
     return shadow;

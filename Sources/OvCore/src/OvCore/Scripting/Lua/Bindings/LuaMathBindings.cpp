@@ -5,6 +5,9 @@
 */
 
 
+#include <cmath>
+#include <string>
+
 #include <OvMaths/FVector2.h>
 #include <OvMaths/FVector3.h>
 #include <OvMaths/FVector4.h>
@@ -22,10 +25,12 @@ void BindLuaMath(sol::state& p_luaState)
 		/* Constructors */
 		sol::constructors<
 			FVector2(),
+			FVector2(float),
 			FVector2(float, float)
 		>(),
 
 		/* Operators */
+		sol::meta_function::equal_to, &FVector2::operator==,
 		sol::meta_function::addition, &FVector2::operator+,
 		sol::meta_function::subtraction, sol::resolve<FVector2(const FVector2&) const>(&FVector2::operator-),
 		sol::meta_function::unary_minus, sol::resolve<FVector2() const>(&FVector2::operator-),
@@ -43,8 +48,11 @@ void BindLuaMath(sol::state& p_luaState)
 
 		/* Methods */
 		"Length", &FVector2::Length,
+		"LengthSquared", [](const FVector2& target) { const float length = FVector2::Length(target); return length * length; },
 		"Dot", &FVector2::Dot,
 		"Normalize", &FVector2::Normalize,
+		"Normalized", &FVector2::Normalize,
+		"Abs", [](const FVector2& target) { return FVector2(std::abs(target.x), std::abs(target.y)); },
 		"Lerp", &FVector2::Lerp,
 		"AngleBetween", &FVector2::AngleBetween
 	);
@@ -53,10 +61,12 @@ void BindLuaMath(sol::state& p_luaState)
 		/* Constructors */
 		sol::constructors<
 			FVector3(),
+			FVector3(float),
 			FVector3(float, float, float)
 		>(),
 
 		/* Operators */
+		sol::meta_function::equal_to, &FVector3::operator==,
 		sol::meta_function::addition, &FVector3::operator+,
 		sol::meta_function::subtraction, sol::resolve<FVector3(const FVector3&) const>(&FVector3::operator-),
 		sol::meta_function::unary_minus, sol::resolve<FVector3() const>(&FVector3::operator-),
@@ -84,9 +94,12 @@ void BindLuaMath(sol::state& p_luaState)
 
 		/* Methods */
 		"Length", &FVector3::Length,
+		"LengthSquared", [](const FVector3& target) { const float length = FVector3::Length(target); return length * length; },
 		"Dot", &FVector3::Dot,
 		"Cross", &FVector3::Cross,
 		"Normalize", &FVector3::Normalize,
+		"Normalized", &FVector3::Normalize,
+		"Abs", [](const FVector3& target) { return FVector3(std::abs(target.x), std::abs(target.y), std::abs(target.z)); },
 		"Lerp", &FVector3::Lerp,
 		"AngleBetween", &FVector3::AngleBetween,
 		"Distance", &FVector3::Distance
@@ -96,10 +109,12 @@ void BindLuaMath(sol::state& p_luaState)
 		/* Constructors */
 		sol::constructors<
 			FVector4(),
+			FVector4(float),
 			FVector4(float, float, float, float)
 		>(),
 
 		/* Operators */
+		sol::meta_function::equal_to, &FVector4::operator==,
 		sol::meta_function::addition, &FVector4::operator+,
 		sol::meta_function::subtraction, sol::resolve<FVector4(const FVector4&) const>(&FVector4::operator-),
 		sol::meta_function::unary_minus, sol::resolve<FVector4() const>(&FVector4::operator-),
@@ -119,8 +134,11 @@ void BindLuaMath(sol::state& p_luaState)
 
 		/* Methods */
 		"Length", &FVector4::Length,
+		"LengthSquared", [](const FVector4& target) { const float length = FVector4::Length(target); return length * length; },
 		"Dot", &FVector4::Dot,
 		"Normalize", &FVector4::Normalize,
+		"Normalized", &FVector4::Normalize,
+		"Abs", [](const FVector4& target) { return FVector4(std::abs(target.x), std::abs(target.y), std::abs(target.z), std::abs(target.w)); },
 		"Lerp", &FVector4::Lerp
 		);
 
@@ -133,6 +151,7 @@ void BindLuaMath(sol::state& p_luaState)
 		>(),
 
 		/* Operators */
+		sol::meta_function::equal_to, &FMatrix3::operator==,
 		sol::meta_function::addition, &FMatrix3::operator+,
 		sol::meta_function::subtraction, &FMatrix3::operator-,
 		sol::meta_function::multiplication, sol::overload(
@@ -144,7 +163,21 @@ void BindLuaMath(sol::state& p_luaState)
 			sol::resolve<FMatrix3(float) const>(&FMatrix3::operator/),
 			sol::resolve<FMatrix3(const FMatrix3&) const>(&FMatrix3::operator/)
 		),
-		sol::meta_function::to_string, [](const FMatrix3& target) { return "Can't show matrix as string for now"; },
+		sol::meta_function::to_string, [](FMatrix3& target) {
+			std::string result;
+			for (uint8_t row = 0; row < 3; ++row)
+			{
+				result += "(";
+				for (uint8_t col = 0; col < 3; ++col)
+				{
+					result += std::to_string(target(row, col));
+					if (col < 2) result += ", ";
+				}
+				result += ")";
+				if (row < 2) result += " ";
+			}
+			return result;
+		},
 
 		/* Static Consts */
 		"Identity", []() { return FMatrix3::Identity; },
@@ -177,6 +210,7 @@ void BindLuaMath(sol::state& p_luaState)
 		>(),
 
 		/* Operators */
+		sol::meta_function::equal_to, &FMatrix4::operator==,
 		sol::meta_function::addition, &FMatrix4::operator+,
 		sol::meta_function::subtraction, sol::overload(
 			sol::resolve<FMatrix4(float) const>(&FMatrix4::operator-),
@@ -191,7 +225,21 @@ void BindLuaMath(sol::state& p_luaState)
 			sol::resolve<FMatrix4(float) const>(&FMatrix4::operator/),
 			sol::resolve<FMatrix4(const FMatrix4&) const>(&FMatrix4::operator/)
 		),
-		sol::meta_function::to_string, [](const FMatrix4& target) { return "Can't show matrix as string for now"; },
+		sol::meta_function::to_string, [](FMatrix4& target) {
+			std::string result;
+			for (uint8_t row = 0; row < 4; ++row)
+			{
+				result += "(";
+				for (uint8_t col = 0; col < 4; ++col)
+				{
+					result += std::to_string(target(row, col));
+					if (col < 3) result += ", ";
+				}
+				result += ")";
+				if (row < 3) result += " ";
+			}
+			return result;
+		},
 
 		/* Static Consts */
 		"Identity", []() { return FMatrix4::Identity; },
@@ -234,10 +282,13 @@ void BindLuaMath(sol::state& p_luaState)
 		FQuaternion(),
 		FQuaternion(float),
 		FQuaternion(float, float, float, float),
-		FQuaternion(const FVector3&)
+		FQuaternion(const FVector3&),
+		FQuaternion(const FMatrix3&),
+		FQuaternion(const FMatrix4&)
 		>(),
 
 		/* Operators */
+		sol::meta_function::equal_to, &FQuaternion::operator==,
 		sol::meta_function::addition, &FQuaternion::operator+,
 		sol::meta_function::subtraction, &FQuaternion::operator-,
 		sol::meta_function::division, &FQuaternion::operator/,
@@ -250,7 +301,11 @@ void BindLuaMath(sol::state& p_luaState)
 		),
 		sol::meta_function::to_string, [](const FQuaternion& target) { return "(" + std::to_string(target.x) + "," + std::to_string(target.y) + "," + std::to_string(target.z) + "," + std::to_string(target.w) + ")"; },
 
+		/* Static Consts */
+		"Identity", []() { return FQuaternion::Identity; },
+
 		/* Methods */
+		"LookAt", &FQuaternion::LookAt,
 		"IsIdentity", &FQuaternion::IsIdentity,
 		"IsPure", &FQuaternion::IsPure,
 		"IsNormalized", &FQuaternion::IsNormalized,
@@ -282,4 +337,23 @@ void BindLuaMath(sol::state& p_luaState)
 		"z", &FQuaternion::z,
 		"w", &FQuaternion::w
 	);
+
+	// Make the math types directly callable (Vector3(1, 2, 3)) in addition to
+	// the `.new` form (Vector3.new(1, 2, 3)). The shipped sol version does not
+	// set __call on usertype tables, so forward __call to the `.new`
+	// constructor registered by sol::constructors. Fully backward compatible:
+	// existing scripts using `.new` keep working unchanged.
+	const auto makeCallable = [&p_luaState](const char* p_typeName) {
+		const std::string script =
+			"local mt = getmetatable(" + std::string(p_typeName) + ")\n"
+			"if mt then mt.__call = function(_, ...) return " + std::string(p_typeName) + ".new(...) end end";
+		p_luaState.script(script);
+	};
+
+	makeCallable("Vector2");
+	makeCallable("Vector3");
+	makeCallable("Vector4");
+	makeCallable("Matrix3");
+	makeCallable("Matrix4");
+	makeCallable("Quaternion");
 }

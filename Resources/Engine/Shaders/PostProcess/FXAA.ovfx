@@ -44,9 +44,13 @@ vec3 applyFXAA(sampler2D tex, vec2 uv)
     float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
     float lumaRange = lumaMax - lumaMin;
 
-    // Threshold for edge detection
-    if (lumaRange < 0.1)
-    { 
+    // Threshold for edge detection, relative to the local maximum luminance
+    // (as in FXAA 3.11): moderately-lit edges are still anti-aliased instead
+    // of being missed by the previous fixed 0.1 cutoff, while bright flat
+    // areas don't produce false edges.
+    const float edgeThreshold = max(0.05, lumaMax * 0.125);
+    if (lumaRange < edgeThreshold)
+    {
         return rgbM; // No significant edge, return original
     }
 

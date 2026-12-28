@@ -26,5 +26,8 @@ void main()
 {
     const vec3 hdrColor = texture(_InputTexture, TexCoords).rgb;
     const vec3 bloomColor = texture(_BloomTexture, TexCoords).rgb;
-    FRAGMENT_COLOR = vec4(mix(hdrColor, bloomColor, _BloomStrength), 1.0);
+    // Additive composition: bloom light is *added* to the scene, so bright
+    // areas keep their energy instead of being blended towards the (darker,
+    // downsampled) bloom buffer as mix() did.
+    FRAGMENT_COLOR = vec4(hdrColor + bloomColor * _BloomStrength, 1.0);
 }

@@ -6,8 +6,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <unordered_set>
 #include <vector>
 
 #include <OvCore/Scripting/Common/TScriptEngine.h>
@@ -34,6 +36,15 @@ namespace OvCore::Scripting
 		std::filesystem::path engineAssetsPath;
 		std::vector<std::reference_wrapper<OvCore::ECS::Components::Behaviour>> behaviours;
 		uint32_t errorCount;
+
+		// Global timing state exposed to scripts through the Time table.
+		// OnUpdate is invoked once per behaviour per frame, so frame
+		// boundaries are detected by wrap-around: when a behaviour that was
+		// already updated this frame shows up again, a new frame started.
+		float deltaTime = 0.0f;
+		float elapsedTime = 0.0f;
+		uint64_t frameCount = 0;
+		std::unordered_set<const OvCore::ECS::Components::Behaviour*> behavioursSeenThisFrame;
 	};
 
 	using LuaScriptEngineBase = TScriptEngine<EScriptingLanguage::LUA, LuaScriptEngineContext>;

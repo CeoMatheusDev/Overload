@@ -262,3 +262,54 @@ function Actor:AddBehaviour(name, scriptPath) end
 ---@param name string
 ---@return boolean
 function Actor:RemoveBehaviour(name) end
+
+--- Returns the actor's unique ID (youngest generation)
+---@return integer
+function Actor:GetID() end
+
+--- Returns the children of this actor
+---@return table
+function Actor:GetChildren() end
+
+--- Finds a direct (or nested, when recursive is true) child by name
+---@param name string
+---@param recursive boolean
+---@return Actor|nil
+function Actor:FindChild(name, recursive) end
+
+--- Detaches this actor from its parent (if any)
+function Actor:DetachFromParent() end
+
+--- Returns true if this actor and all of its parents are enabled
+---@return boolean
+function Actor:IsSelfActive() end
+
+--- Returns true if the given actor is a parent (or grand-parent, ...) of this actor
+---@param parentOrAncestor Actor
+---@return boolean
+function Actor:IsDescendantOf(parentOrAncestor) end
+
+--- Puts the actor to sleep (disables updates) or wakes it up
+---@param sleeping boolean
+function Actor:SetSleeping(sleeping) end
+
+---@return string|nil
+function Actor:GetPrefabSource() end
+
+---@return boolean
+function Actor:HasPrefabSource() end
+
+--- Returns a component by its Lua type name (e.g. "Transform", "ModelRenderer"), or nil
+---@param typeName string
+---@return (table|nil)
+function Actor:GetComponentByName(typeName) end
+
+--- Returns true if the actor has a component of the given Lua type name
+---@param typeName string
+---@return boolean
+function Actor:HasComponent(typeName) end
+
+--- Removes a component of the given Lua type name (Transform, Light and PhysicalObject cannot be removed)
+---@param typeName string
+---@return boolean
+function Actor:RemoveComponent(typeName) end

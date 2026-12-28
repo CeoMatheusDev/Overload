@@ -93,8 +93,11 @@ vec3 PBRLightingModel(
     ao = clamp(ao, 0.0, 1.0);
     normal = normalize(normal);
 
-    // Gamma correction of the albedo color (assuming the albedo is in sRGB space)
-    albedo = pow(albedo, vec3(2.2));
+    // Decode the albedo from sRGB to linear (exact transfer function, see
+    // SRGBToLinear in Utils.ovfxh). Textures are uploaded as plain RGBA8, so
+    // this decode is still required here; data maps (metallic/roughness/AO)
+    // are sampled raw elsewhere, as they should be.
+    albedo = SRGBToLinear(albedo);
 
     const vec3 N = normalize(normal);
     const vec3 V = normalize(viewPos - fragPos);

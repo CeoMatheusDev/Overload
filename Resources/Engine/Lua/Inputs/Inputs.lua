@@ -57,3 +57,7 @@ function Inputs.UnlockMouse() end
 --- Sets the shape of the mouse cursor
 ---@param shape CursorShape
 function Inputs.SetCursorShape(shape) end
+
+--- Returns the mouse movement since the last call, in pixels
+---@return Vector2
+function Inputs.GetMouseDelta() end

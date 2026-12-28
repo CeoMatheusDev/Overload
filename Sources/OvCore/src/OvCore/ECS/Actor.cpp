@@ -19,6 +19,8 @@
 #include <OvCore/ECS/Components/CModelRenderer.h>
 #include <OvCore/ECS/Components/CPhysicalBox.h>
 #include <OvCore/ECS/Components/CPhysicalCapsule.h>
+#include <OvCore/ECS/Components/CPhysicalCylinder.h>
+#include <OvCore/ECS/Components/CPhysicalPlane.h>
 #include <OvCore/ECS/Components/CPhysicalSphere.h>
 #include <OvCore/ECS/Components/CPointLight.h>
 #include <OvCore/ECS/Components/CPostProcessStack.h>
@@ -563,6 +565,8 @@ void OvCore::ECS::Actor::OnSerialize(tinyxml2::XMLDocument & p_doc, tinyxml2::XM
 
 void OvCore::ECS::Actor::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_actorsRoot)
 {
+	if (!p_actorsRoot) return;
+
 	OvCore::Helpers::Serializer::DeserializeString(p_doc, p_actorsRoot, "name", m_name);
 	OvCore::Helpers::Serializer::DeserializeString(p_doc, p_actorsRoot, "tag", m_tag);
 	OvCore::Helpers::Serializer::DeserializeBoolean(p_doc, p_actorsRoot, "active", m_active);
@@ -584,7 +588,8 @@ void OvCore::ECS::Actor::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::
 
 			while (currentComponent)
 			{
-				const std::string componentType = currentComponent->FirstChildElement("type")->GetText();
+				const tinyxml2::XMLElement* typeElement = currentComponent->FirstChildElement("type");
+				const std::string componentType = (typeElement && typeElement->GetText()) ? typeElement->GetText() : "";
 				OvCore::ECS::Components::AComponent* component = nullptr;
 
 				using namespace OvCore::ECS::Components;
@@ -593,6 +598,8 @@ void OvCore::ECS::Actor::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::
 				else if (IsType<CPhysicalBox>(componentType)) component = &AddComponent<CPhysicalBox>();
 				else if (IsType<CPhysicalSphere>(componentType)) component = &AddComponent<CPhysicalSphere>();
 				else if (IsType<CPhysicalCapsule>(componentType)) component = &AddComponent<CPhysicalCapsule>();
+				else if (IsType<CPhysicalCylinder>(componentType)) component = &AddComponent<CPhysicalCylinder>();
+				else if (IsType<CPhysicalPlane>(componentType)) component = &AddComponent<CPhysicalPlane>();
 				else if (IsType<CModelRenderer>(componentType)) component = &AddComponent<CModelRenderer>();
 				else if (IsType<CCamera>(componentType)) component = &AddComponent<CCamera>();
 				else if (IsType<CMaterialRenderer>(componentType)) component = &AddComponent<CMaterialRenderer>();
@@ -609,7 +616,8 @@ void OvCore::ECS::Actor::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::
 
 				if (component)
 				{
-					component->OnDeserialize(p_doc, currentComponent->FirstChildElement("data"));
+					if (tinyxml2::XMLNode* dataNode = currentComponent->FirstChildElement("data"))
+						component->OnDeserialize(p_doc, dataNode);
 				}
 
 				currentComponent = currentComponent->NextSiblingElement("component");
@@ -626,10 +634,12 @@ void OvCore::ECS::Actor::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::
 
 			while (currentBehaviour)
 			{
-				std::string behaviourType = currentBehaviour->FirstChildElement("type")->GetText();
-
-				auto& behaviour = AddBehaviour(behaviourType);
-				behaviour.OnDeserialize(p_doc, currentBehaviour->FirstChildElement("data"));
+				if (auto* typeElement = currentBehaviour->FirstChildElement("type"); typeElement && typeElement->GetText())
+				{
+					auto& behaviour = AddBehaviour(typeElement->GetText());
+					if (tinyxml2::XMLNode* dataNode = currentBehaviour->FirstChildElement("data"))
+						behaviour.OnDeserialize(p_doc, dataNode);
+				}
 
 				currentBehaviour = currentBehaviour->NextSiblingElement("behaviour");
 			}

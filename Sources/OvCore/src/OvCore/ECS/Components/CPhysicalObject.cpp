@@ -26,9 +26,24 @@ void OvCore::ECS::Components::CPhysicalObject::AddForce(const OvMaths::FVector3 
 	m_physicalObject->AddForce(p_force);
 }
 
+void OvCore::ECS::Components::CPhysicalObject::AddTorque(const OvMaths::FVector3 & p_torque)
+{
+	m_physicalObject->AddTorque(p_torque);
+}
+
 void OvCore::ECS::Components::CPhysicalObject::AddImpulse(const OvMaths::FVector3 & p_impulse)
 {
 	m_physicalObject->AddImpulse(p_impulse);
+}
+
+void OvCore::ECS::Components::CPhysicalObject::AddImpulseAtPosition(const OvMaths::FVector3 & p_impulse, const OvMaths::FVector3 & p_worldPosition)
+{
+	m_physicalObject->AddImpulseAtPosition(p_impulse, p_worldPosition);
+}
+
+void OvCore::ECS::Components::CPhysicalObject::WakeUp()
+{
+	m_physicalObject->WakeUp();
 }
 
 void OvCore::ECS::Components::CPhysicalObject::ClearForces()
@@ -71,6 +86,36 @@ OvMaths::FVector3 OvCore::ECS::Components::CPhysicalObject::GetAngularVelocity()
 	return m_physicalObject->GetAngularVelocity();
 }
 
+float OvCore::ECS::Components::CPhysicalObject::GetLinearDamping() const
+{
+	return m_physicalObject->GetLinearDamping();
+}
+
+float OvCore::ECS::Components::CPhysicalObject::GetAngularDamping() const
+{
+	return m_physicalObject->GetAngularDamping();
+}
+
+float OvCore::ECS::Components::CPhysicalObject::GetGravityScale() const
+{
+	return m_physicalObject->GetGravityScale();
+}
+
+int OvCore::ECS::Components::CPhysicalObject::GetCollisionGroup() const
+{
+	return m_physicalObject->GetCollisionGroup();
+}
+
+int OvCore::ECS::Components::CPhysicalObject::GetCollisionMask() const
+{
+	return m_physicalObject->GetCollisionMask();
+}
+
+bool OvCore::ECS::Components::CPhysicalObject::IsSleeping() const
+{
+	return m_physicalObject->IsSleeping();
+}
+
 OvMaths::FVector3 OvCore::ECS::Components::CPhysicalObject::GetLinearFactor() const
 {
 	return m_physicalObject->GetLinearFactor();
@@ -109,6 +154,31 @@ void OvCore::ECS::Components::CPhysicalObject::SetBounciness(float p_bounciness)
 void OvCore::ECS::Components::CPhysicalObject::SetFriction(float p_friction)
 {
 	m_physicalObject->SetFriction(p_friction);
+}
+
+void OvCore::ECS::Components::CPhysicalObject::SetLinearDamping(float p_linearDamping)
+{
+	m_physicalObject->SetLinearDamping(p_linearDamping);
+}
+
+void OvCore::ECS::Components::CPhysicalObject::SetAngularDamping(float p_angularDamping)
+{
+	m_physicalObject->SetAngularDamping(p_angularDamping);
+}
+
+void OvCore::ECS::Components::CPhysicalObject::SetGravityScale(float p_gravityScale)
+{
+	m_physicalObject->SetGravityScale(p_gravityScale);
+}
+
+void OvCore::ECS::Components::CPhysicalObject::SetCollisionGroup(int p_group)
+{
+	m_physicalObject->SetCollisionGroup(p_group);
+}
+
+void OvCore::ECS::Components::CPhysicalObject::SetCollisionMask(int p_mask)
+{
+	m_physicalObject->SetCollisionMask(p_mask);
 }
 
 void OvCore::ECS::Components::CPhysicalObject::SetLinearVelocity(const OvMaths::FVector3 & p_linearVelocity)
@@ -156,6 +226,11 @@ void OvCore::ECS::Components::CPhysicalObject::OnSerialize(tinyxml2::XMLDocument
 	Helpers::Serializer::SerializeVec3(p_doc, p_node, "linear_factor", GetLinearFactor());
 	Helpers::Serializer::SerializeVec3(p_doc, p_node, "angular_factor", GetAngularFactor());
 	Helpers::Serializer::SerializeInt(p_doc, p_node, "collision_mode", static_cast<int>(GetCollisionDetectionMode()));
+	Helpers::Serializer::SerializeFloat(p_doc, p_node, "linear_damping", GetLinearDamping());
+	Helpers::Serializer::SerializeFloat(p_doc, p_node, "angular_damping", GetAngularDamping());
+	Helpers::Serializer::SerializeFloat(p_doc, p_node, "gravity_scale", GetGravityScale());
+	Helpers::Serializer::SerializeInt(p_doc, p_node, "collision_group", GetCollisionGroup());
+	Helpers::Serializer::SerializeInt(p_doc, p_node, "collision_mask", GetCollisionMask());
 }
 
 void OvCore::ECS::Components::CPhysicalObject::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node)
@@ -168,6 +243,29 @@ void OvCore::ECS::Components::CPhysicalObject::OnDeserialize(tinyxml2::XMLDocume
 	SetLinearFactor(Helpers::Serializer::DeserializeVec3(p_doc, p_node, "linear_factor"));
 	SetAngularFactor(Helpers::Serializer::DeserializeVec3(p_doc, p_node, "angular_factor"));
 	SetCollisionDetectionMode(static_cast<OvPhysics::Entities::PhysicalObject::ECollisionDetectionMode>(Helpers::Serializer::DeserializeInt(p_doc, p_node, "collision_mode")));
+
+	/* Seeded with the current values: nodes missing from older scenes leave
+	 * the defaults untouched (the returning Deserialize* overloads would
+	 * otherwise yield uninitialized values). */
+	float linearDamping = GetLinearDamping();
+	Helpers::Serializer::DeserializeFloat(p_doc, p_node, "linear_damping", linearDamping);
+	SetLinearDamping(linearDamping);
+
+	float angularDamping = GetAngularDamping();
+	Helpers::Serializer::DeserializeFloat(p_doc, p_node, "angular_damping", angularDamping);
+	SetAngularDamping(angularDamping);
+
+	float gravityScale = GetGravityScale();
+	Helpers::Serializer::DeserializeFloat(p_doc, p_node, "gravity_scale", gravityScale);
+	SetGravityScale(gravityScale);
+
+	int collisionGroup = GetCollisionGroup();
+	Helpers::Serializer::DeserializeInt(p_doc, p_node, "collision_group", collisionGroup);
+	SetCollisionGroup(collisionGroup);
+
+	int collisionMask = GetCollisionMask();
+	Helpers::Serializer::DeserializeInt(p_doc, p_node, "collision_mask", collisionMask);
+	SetCollisionMask(collisionMask);
 }
 
 void OvCore::ECS::Components::CPhysicalObject::OnInspector(OvUI::Internal::WidgetContainer & p_root)
@@ -179,6 +277,11 @@ void OvCore::ECS::Components::CPhysicalObject::OnInspector(OvUI::Internal::Widge
 	Helpers::GUIDrawer::DrawScalar<float>(p_root, "Friction", std::bind(&CPhysicalObject::GetFriction, this), std::bind(&CPhysicalObject::SetFriction, this, std::placeholders::_1), 0.1f, 0.f, 1.f);
 	Helpers::GUIDrawer::DrawVec3(p_root, "Linear Factor", std::bind(&CPhysicalObject::GetLinearFactor, this), std::bind(&CPhysicalObject::SetLinearFactor, this, std::placeholders::_1), 0.1f, 0.f, 1.f);
 	Helpers::GUIDrawer::DrawVec3(p_root, "Angular Factor", std::bind(&CPhysicalObject::GetAngularFactor, this), std::bind(&CPhysicalObject::SetAngularFactor, this, std::placeholders::_1), 0.1f, 0.f, 1.f);
+	Helpers::GUIDrawer::DrawScalar<float>(p_root, "Linear Damping", std::bind(&CPhysicalObject::GetLinearDamping, this), std::bind(&CPhysicalObject::SetLinearDamping, this, std::placeholders::_1), 0.01f, 0.f, 1.f);
+	Helpers::GUIDrawer::DrawScalar<float>(p_root, "Angular Damping", std::bind(&CPhysicalObject::GetAngularDamping, this), std::bind(&CPhysicalObject::SetAngularDamping, this, std::placeholders::_1), 0.01f, 0.f, 1.f);
+	Helpers::GUIDrawer::DrawScalar<float>(p_root, "Gravity Scale", std::bind(&CPhysicalObject::GetGravityScale, this), std::bind(&CPhysicalObject::SetGravityScale, this, std::placeholders::_1), 0.1f, 0.f, 10.f);
+	Helpers::GUIDrawer::DrawScalar<int>(p_root, "Collision Group", [this]() { return GetCollisionGroup(); }, [this](int p_group) { SetCollisionGroup(p_group); }, 1, 0, 65535);
+	Helpers::GUIDrawer::DrawScalar<int>(p_root, "Collision Mask", [this]() { return GetCollisionMask(); }, [this](int p_mask) { SetCollisionMask(p_mask); }, 1, -1, 65535);
 	
 	Helpers::GUIDrawer::CreateTitle(p_root, "Collision Mode");
 	auto& collisionMode = p_root.CreateWidget<OvUI::Widgets::Selection::ComboBox>(static_cast<int>(GetCollisionDetectionMode()));

@@ -9,14 +9,17 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <unordered_map>
 #include <sol/sol.hpp>
 #include <tracy/Tracy.hpp>
 
 #include <OvDebug/Logger.h>
 #include <OvDebug/Assertion.h>
+#include <OvCore/Global/ServiceLocator.h>
 #include <OvCore/Scripting/ScriptEngine.h>
 #include <OvCore/ECS/Components/Behaviour.h>
 #include <OvCore/ECS/Actor.h>
+#include <OvPhysics/Core/PhysicsEngine.h>
 #include <OvTools/Utils/String.h>
 
 void BindLuaActor(sol::state& p_state);
@@ -27,32 +30,66 @@ void BindLuaProfiler(sol::state& p_state);
 
 namespace
 {
+	// A failing OnUpdate would otherwise spawn one error log per frame,
+	// flooding the console (and costing performance). Each unique error is
+	// logged once; the registry is cleared whenever the Lua context is
+	// recreated (Reload), so fixed scripts that break again do log again.
+	std::unordered_map<std::string, uint64_t> g_loggedLuaErrors;
+
+	void LogLuaErrorOnce(const std::string& p_key, const std::string& p_message)
+	{
+		auto [it, inserted] = g_loggedLuaErrors.try_emplace(p_key, 0);
+		if (inserted)
+		{
+			OVLOG_ERROR(p_message);
+		}
+		else
+		{
+			++it->second;
+		}
+	}
+
+	void ClearLoggedLuaErrors()
+	{
+		g_loggedLuaErrors.clear();
+	}
+
 	template<typename... Args>
 	void ExecuteLuaFunction(OvCore::ECS::Components::Behaviour& p_behaviour, const std::string& p_functionName, Args&& ...p_args)
 	{
 		auto context = p_behaviour.GetScript();
 
-		OVASSERT(context.has_value(), "The given context is null");
-		OVASSERT(context->IsValid(), "The given context is invalid");
+		// Behaviours without a (valid) script can still receive lifecycle
+		// calls (e.g. during teardown ordering); simply skip them instead of
+		// asserting, which would crash release builds on a null dereference.
+		if (!context.has_value() || !context->IsValid())
+		{
+			return;
+		}
 
 		const sol::table& table = *static_cast<OvCore::Scripting::LuaScript&>(context.value()).GetContext().table;
 
+		// Only invoke actual functions: a data field sharing a lifecycle name
+		// (e.g. OnUpdate = 5) must not produce an error every frame.
+		sol::object functionObject = table[p_functionName];
+		if (!functionObject.is<sol::function>())
+		{
+			return;
+		}
+
 		try
 		{
-			if (table[p_functionName].valid())
+			sol::protected_function pfr = functionObject.as<sol::protected_function>();
+			auto pfrResult = pfr.call(table, std::forward<Args>(p_args)...);
+			if (!pfrResult.valid())
 			{
-				sol::protected_function pfr = table[p_functionName];
-				auto pfrResult = pfr.call(table, std::forward<Args>(p_args)...);
-				if (!pfrResult.valid())
-				{
-					sol::error err = pfrResult;
-					OVLOG_ERROR(err.what());
-				}
+				sol::error err = pfrResult;
+				LogLuaErrorOnce(p_behaviour.name + ":" + p_functionName + "|" + err.what(), err.what());
 			}
 		}
 		catch (const sol::error& p_error)
 		{
-			OVLOG_ERROR(p_error.what());
+			LogLuaErrorOnce(p_behaviour.name + ":" + p_functionName + "|exception|" + p_error.what(), p_error.what());
 		}
 	}
 
@@ -109,16 +146,16 @@ namespace
 			"{{\n"
 			"  \"workspace.library\": [\"{}\"],\n"
 			"  \"runtime.version\": \"Lua {}.{}\",\n"
-			"  \"runtime.builtin\": {{\n"
-			"    \"basic\": \"enable\",\n"
-			"    \"math\": \"enable\",\n"
-			"    \"string\": \"disable\",\n"
-			"    \"table\": \"disable\",\n"
-			"    \"io\": \"disable\",\n"
-			"    \"os\": \"disable\",\n"
-			"    \"package\": \"disable\",\n"
-			"    \"coroutine\": \"disable\"\n"
-			"  }}\n"
+		"  \"runtime.builtin\": {{\n"
+		"    \"basic\": \"enable\",\n"
+		"    \"math\": \"enable\",\n"
+		"    \"string\": \"enable\",\n"
+		"    \"table\": \"enable\",\n"
+		"    \"io\": \"disable\",\n"
+		"    \"os\": \"disable\",\n"
+		"    \"package\": \"disable\",\n"
+		"    \"coroutine\": \"enable\"\n"
+		"  }}\n"
 			"}}\n",
 			absolutePath.string(),
 			LUA_VERSION_MAJOR,
@@ -182,10 +219,19 @@ std::string OvCore::Scripting::LuaScriptEngineBase::GetDefaultScriptContent(cons
 		"{\n"
 		"}\n"
 		"\n"
+		"function " + scriptTableName + ":OnAwake()\n"
+		"end\n"
+		"\n"
 		"function " + scriptTableName + ":OnStart()\n"
 		"end\n"
 		"\n"
 		"function " + scriptTableName + ":OnUpdate(deltaTime)\n"
+		"end\n"
+		"\n"
+		"function " + scriptTableName + ":OnFixedUpdate(fixedDeltaTime)\n"
+		"end\n"
+		"\n"
+		"function " + scriptTableName + ":OnLateUpdate(deltaTime)\n"
 		"end\n"
 		"\n"
 		"return " + scriptTableName;
@@ -273,6 +319,35 @@ void OvCore::Scripting::LuaScriptEngineBase::OnDestroy(OvCore::ECS::Components::
 template<>
 void OvCore::Scripting::LuaScriptEngineBase::OnUpdate(OvCore::ECS::Components::Behaviour& p_target, float p_deltaTime)
 {
+	if (m_context.luaState)
+	{
+		auto& context = m_context;
+
+		if (context.behavioursSeenThisFrame.contains(&p_target))
+		{
+			// This behaviour was already updated this frame: a new frame
+			// just started (OnUpdate runs once per behaviour per frame).
+			context.behavioursSeenThisFrame.clear();
+			++context.frameCount;
+		}
+
+		if (context.behavioursSeenThisFrame.empty())
+		{
+			// First behaviour of the frame: advance the global Time state
+			// exactly once and publish it to the Time table.
+			context.deltaTime = p_deltaTime;
+			context.elapsedTime += p_deltaTime;
+
+			auto& luaState = *context.luaState;
+			luaState["Time"]["deltaTime"] = context.deltaTime;
+			luaState["Time"]["elapsedTime"] = context.elapsedTime;
+			luaState["Time"]["frameCount"] = context.frameCount;
+			luaState["Time"]["fixedDeltaTime"] = OVSERVICE(OvPhysics::Core::PhysicsEngine).GetSettings().fixedTimeStep;
+		}
+
+		context.behavioursSeenThisFrame.insert(&p_target);
+	}
+
 	ExecuteLuaFunction(p_target, "OnUpdate", p_deltaTime);
 }
 
@@ -345,7 +420,16 @@ void OvCore::Scripting::LuaScriptEngine::CreateContext()
 	OVASSERT(m_context.luaState == nullptr, "A Lua context already exists!");
 
 	m_context.luaState = std::make_unique<sol::state>();
-	m_context.luaState->open_libraries(sol::lib::base, sol::lib::math);
+	// Pure-computation libraries only: io/os/package stay disabled so scripts
+	// cannot touch the file system or spawn processes, while string/table/
+	// coroutine (essential for everyday scripting) are available.
+	m_context.luaState->open_libraries(
+		sol::lib::base,
+		sol::lib::math,
+		sol::lib::string,
+		sol::lib::table,
+		sol::lib::coroutine
+	);
 
 	BindLuaActor(*m_context.luaState);
 	BindLuaComponents(*m_context.luaState);
@@ -353,7 +437,23 @@ void OvCore::Scripting::LuaScriptEngine::CreateContext()
 	BindLuaMath(*m_context.luaState);
 	BindLuaProfiler(*m_context.luaState);
 
+	// Default error handler for every protected call in this state: append a
+	// Lua stack traceback to the error message so logged errors point at the
+	// exact script function/line instead of a bare message. Level 1 keeps
+	// the script frames while skipping the handler frame itself.
+	m_context.luaState->set_function("__ov_error_handler", [](lua_State* L) -> int {
+		const char* message = lua_tostring(L, -1);
+		luaL_traceback(L, L, message ? message : "(unknown error)", 1);
+		return 1;
+	});
+	sol::protected_function::set_default_handler((*m_context.luaState)["__ov_error_handler"].get<sol::function>());
+
 	m_context.errorCount = 0;
+	m_context.deltaTime = 0.0f;
+	m_context.elapsedTime = 0.0f;
+	m_context.frameCount = 0;
+	m_context.behavioursSeenThisFrame.clear();
+	ClearLoggedLuaErrors();
 
 	std::for_each(m_context.behaviours.begin(), m_context.behaviours.end(),
 		[this](std::reference_wrapper<OvCore::ECS::Components::Behaviour> behaviour) {

@@ -9,6 +9,8 @@
 #include <OvCore/ECS/Components/CMaterialRenderer.h>
 #include <OvCore/ECS/Components/CPhysicalBox.h>
 #include <OvCore/ECS/Components/CPhysicalCapsule.h>
+#include <OvCore/ECS/Components/CPhysicalCylinder.h>
+#include <OvCore/ECS/Components/CPhysicalPlane.h>
 #include <OvCore/ECS/Components/CPhysicalSphere.h>
 #include <OvCore/ECS/Components/CPointLight.h>
 #include <OvCore/ECS/Components/CSpotLight.h>
@@ -623,6 +625,41 @@ protected:
 				p_actor.transform.GetWorldRotation(),
 				radius,
 				height,
+				OvMaths::FVector3{ 0.f, 1.f, 0.f },
+				1.0f,
+				false
+			);
+		}
+
+		/* Draw the cylinder collider if any */
+		if (auto cylinderColliderComponent = p_actor.GetComponent<OvCore::ECS::Components::CPhysicalCylinder>(); cylinderColliderComponent)
+		{
+			FVector3 actorScale = p_actor.transform.GetWorldScale();
+			float radius = std::abs(cylinderColliderComponent->GetRadius() * std::max(std::max(actorScale.x, actorScale.z), 0.f));
+			float height = std::abs(cylinderColliderComponent->GetHeight() * actorScale.y);
+
+			m_debugShapeFeature.DrawCylinder(
+				pso,
+				p_actor.transform.GetWorldPosition(),
+				p_actor.transform.GetWorldRotation(),
+				radius,
+				height,
+				OvMaths::FVector3{ 0.f, 1.f, 0.f },
+				1.0f,
+				false
+			);
+		}
+
+		/* Draw the plane collider if any (finite patch representing the infinite plane) */
+		if (auto planeColliderComponent = p_actor.GetComponent<OvCore::ECS::Components::CPhysicalPlane>(); planeColliderComponent)
+		{
+			FVector3 actorScale = p_actor.transform.GetWorldScale();
+
+			m_debugShapeFeature.DrawBox(
+				pso,
+				p_actor.transform.GetWorldPosition(),
+				p_actor.transform.GetWorldRotation(),
+				{ 5.f * std::abs(actorScale.x), 0.f, 5.f * std::abs(actorScale.z) },
 				OvMaths::FVector3{ 0.f, 1.f, 0.f },
 				1.0f,
 				false

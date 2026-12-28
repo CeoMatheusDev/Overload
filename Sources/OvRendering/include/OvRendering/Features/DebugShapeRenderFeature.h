@@ -106,6 +106,28 @@ namespace OvRendering::Features
 			float p_lineWidth = 1.0f,
 			bool p_depthTest = true
 		);
+		/**
+		* Draw a cylinder in world space (axis along local Y)
+		* @param p_pso
+		* @param p_position
+		* @param p_rotation
+		* @param p_radius
+		* @param p_height
+		* @param p_color
+		* @param p_lineWidth
+		* @param p_depthTest
+		*/
+		void DrawCylinder(
+			OvRendering::Data::PipelineState p_pso,
+			const OvMaths::FVector3& p_position,
+			const OvMaths::FQuaternion& p_rotation,
+			float p_radius,
+			float p_height,
+			const OvMaths::FVector3& p_color,
+			float p_lineWidth = 1.0f,
+			bool p_depthTest = true
+		);
+
 
 	protected:
 		virtual void OnBeginFrame(const Data::FrameDescriptor& p_frameDescriptor) override;

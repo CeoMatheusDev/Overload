@@ -4,7 +4,9 @@
 * @licence: MIT
 */
 
+#include <algorithm>
 #include <bit>
+#include <cmath>
 #include <format>
 
 #include <OvDebug/Assertion.h>
@@ -80,15 +82,92 @@ namespace
 			"Cannot create a camera for the light, no camera found in the frame descriptor!"
 		);
 
-		const auto lightPosition =
+		auto lightPosition =
 			p_light.shadowFollowCamera ?
 			p_frameDescriptor.camera->transform->GetWorldPosition() + OvMaths::FVector3::Up * p_light.shadowAreaSize :  // offsets the camera position be positioned on the top plane of the effect area
 			p_light.transform->GetWorldPosition();
 
+		auto orthoSize = p_light.shadowAreaSize;
+		auto farPlane = p_light.shadowAreaSize * 2.0f; // x2 because the light will be positioned on the top plane of the effect area (above the camera)
+
+		if (p_light.shadowFollowCamera && p_frameDescriptor.camera.has_value())
+		{
+			const auto& viewCamera = p_frameDescriptor.camera.value();
+			const auto lightRight = p_light.transform->GetWorldRight();
+			const auto lightUp = p_light.transform->GetWorldUp();
+			const auto lightForward = p_light.transform->GetWorldForward();
+
+			if (viewCamera.GetProjectionMode() == OvRendering::Settings::EProjectionMode::PERSPECTIVE)
+			{
+				const auto& camPos = viewCamera.transform->GetWorldPosition();
+				const auto camRight = viewCamera.transform->GetWorldRight();
+				const auto camUp = viewCamera.transform->GetWorldUp();
+				const auto camForward = viewCamera.transform->GetWorldForward();
+
+				const float aspect = p_frameDescriptor.renderHeight > 0 ?
+					static_cast<float>(p_frameDescriptor.renderWidth) / static_cast<float>(p_frameDescriptor.renderHeight) :
+					1.0f;
+				const float tanHalfFov = std::tan(viewCamera.GetFov() * 0.5f * 3.14159265f / 180.0f);
+				const float maxDistance = std::min(viewCamera.GetFar(), std::max(p_light.shadowAreaSize * 2.0f, viewCamera.GetNear()));
+
+				float neededHalfExtent = 0.0f;
+				float maxDepth = 0.0f;
+
+				const float distances[2] = { viewCamera.GetNear(), maxDistance };
+				for (const float distance : distances)
+				{
+					const float halfHeight = distance * tanHalfFov;
+					const float halfWidth = halfHeight * aspect;
+					const auto center = camPos + camForward * distance;
+
+					for (const float rightSign : { -1.0f, 1.0f })
+					{
+						for (const float upSign : { -1.0f, 1.0f })
+						{
+							const auto corner = center + camRight * (rightSign * halfWidth) + camUp * (upSign * halfHeight);
+							const auto rel = corner - lightPosition;
+							neededHalfExtent = std::max(neededHalfExtent, std::max(
+								std::abs(OvMaths::FVector3::Dot(rel, lightRight)),
+								std::abs(OvMaths::FVector3::Dot(rel, lightUp))));
+							maxDepth = std::max(maxDepth, OvMaths::FVector3::Dot(rel, lightForward));
+						}
+					}
+				}
+
+				// Grow (never shrink) the ortho box so the whole visible frustum
+				// slice fits inside it: with wide FOVs or small shadow areas the
+				// configured box used to clip shadows at the screen edges. The
+				// grown size is quantized to quarter steps of the configured
+				// size so the texel grid doesn't shift constantly while moving.
+				const float sizeStep = p_light.shadowAreaSize * 0.25f;
+				if (sizeStep > 0.0f && neededHalfExtent * 1.1f > orthoSize)
+				{
+					orthoSize = std::ceil(neededHalfExtent * 1.1f / sizeStep) * sizeStep;
+				}
+
+				farPlane = std::max(farPlane, maxDepth * 1.05f + 1.0f);
+			}
+
+			// Texel snapping: quantize the shadow camera position to whole
+			// shadow texels (along the light axes). Without this, shadows
+			// swim/shimmer whenever the view camera moves by sub-texel
+			// amounts, since texels never align with the geometry.
+			const float texelWorldSize = (2.0f * orthoSize) / static_cast<float>(std::max<int32_t>(p_light.shadowMapResolution, 1));
+			if (texelWorldSize > 0.0f)
+			{
+				for (const auto& axis : { lightRight, lightUp })
+				{
+					const float coord = OvMaths::FVector3::Dot(lightPosition, axis);
+					const float snapped = std::round(coord / texelWorldSize) * texelWorldSize;
+					lightPosition += axis * (snapped - coord);
+				}
+			}
+		}
+
 		OvRendering::Entities::Camera lightCamera;
 		lightCamera.SetNear(0.1f);
-		lightCamera.SetFar(p_light.shadowAreaSize * 2.0f); // x2 because the light will be positioned on the top plane of the effect area (above the camera)
-		lightCamera.SetSize(p_light.shadowAreaSize);
+		lightCamera.SetFar(std::max(farPlane, 0.2f));
+		lightCamera.SetSize(orthoSize);
 		lightCamera.SetProjectionMode(OvRendering::Settings::EProjectionMode::ORTHOGRAPHIC);
 		lightCamera.SetPosition(lightPosition);
 		lightCamera.SetRotation(p_light.transform->GetWorldRotation()); // keep the forward from the directional light
