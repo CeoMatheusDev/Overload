@@ -184,3 +184,24 @@ void OvRendering::Features::DebugShapeRenderFeature::DrawCapsule(OvRendering::Da
 		DrawLine(p_pso, p_position + p_rotation * (OvMaths::FVector3{ 0.f, -halfHeight, p_radius }), p_position + p_rotation * (OvMaths::FVector3{ 0.f, +halfHeight, p_radius }), p_color, p_lineWidth, p_depthTest);
 	}
 }
+
+void OvRendering::Features::DebugShapeRenderFeature::DrawCylinder(OvRendering::Data::PipelineState p_pso, const OvMaths::FVector3& p_position, const OvMaths::FQuaternion& p_rotation, float p_radius, float p_height, const OvMaths::FVector3& p_color, float p_lineWidth, bool p_depthTest)
+{
+	if (!std::isinf(p_radius))
+	{
+		float halfHeight = p_height / 2;
+
+		OvMaths::FVector3 hVec = { 0.0f, halfHeight, 0.0f };
+
+		for (float i = 0; i < 360.0f; i += 10.0f)
+		{
+			DrawLine(p_pso, p_position + p_rotation * (hVec + OvMaths::FVector3{ cosf(i * (3.14f / 180.0f)), 0.f, sinf(i * (3.14f / 180.0f)) } *p_radius), p_position + p_rotation * (hVec + OvMaths::FVector3{ cosf((i + 10.0f) * (3.14f / 180.0f)), 0.f, sinf((i + 10.0f) * (3.14f / 180.0f)) } *p_radius), p_color, p_lineWidth, p_depthTest);
+			DrawLine(p_pso, p_position + p_rotation * (-hVec + OvMaths::FVector3{ cosf(i * (3.14f / 180.0f)), 0.f, sinf(i * (3.14f / 180.0f)) } *p_radius), p_position + p_rotation * (-hVec + OvMaths::FVector3{ cosf((i + 10.0f) * (3.14f / 180.0f)), 0.f, sinf((i + 10.0f) * (3.14f / 180.0f)) } *p_radius), p_color, p_lineWidth, p_depthTest);
+		}
+
+		DrawLine(p_pso, p_position + p_rotation * (OvMaths::FVector3{ -p_radius, -halfHeight, 0.f }), p_position + p_rotation * (OvMaths::FVector3{ -p_radius, +halfHeight, 0.f }), p_color, p_lineWidth, p_depthTest);
+		DrawLine(p_pso, p_position + p_rotation * (OvMaths::FVector3{ p_radius, -halfHeight, 0.f }), p_position + p_rotation * (OvMaths::FVector3{ p_radius, +halfHeight, 0.f }), p_color, p_lineWidth, p_depthTest);
+		DrawLine(p_pso, p_position + p_rotation * (OvMaths::FVector3{ 0.f, -halfHeight, -p_radius }), p_position + p_rotation * (OvMaths::FVector3{ 0.f, +halfHeight, -p_radius }), p_color, p_lineWidth, p_depthTest);
+		DrawLine(p_pso, p_position + p_rotation * (OvMaths::FVector3{ 0.f, -halfHeight, p_radius }), p_position + p_rotation * (OvMaths::FVector3{ 0.f, +halfHeight, p_radius }), p_color, p_lineWidth, p_depthTest);
+	}
+}

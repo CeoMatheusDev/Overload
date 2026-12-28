@@ -17,6 +17,8 @@
 #include <OvCore/ECS/Components/CModelRenderer.h>  
 #include <OvCore/ECS/Components/CPhysicalBox.h>  
 #include <OvCore/ECS/Components/CPhysicalCapsule.h>  
+#include <OvCore/ECS/Components/CPhysicalCylinder.h>
+#include <OvCore/ECS/Components/CPhysicalPlane.h>
 #include <OvCore/ECS/Components/CPhysicalSphere.h>  
 #include <OvCore/ECS/Components/CPointLight.h>  
 #include <OvCore/ECS/Components/CPostProcessStack.h>  
@@ -165,11 +167,26 @@ void BindLuaComponents(sol::state& p_luaState)
 		"IsTrigger", &CPhysicalObject::IsTrigger,
 		"SetTrigger", &CPhysicalObject::SetTrigger,
 		"AddForce", &CPhysicalObject::AddForce,
+		"AddTorque", &CPhysicalObject::AddTorque,
 		"AddImpulse", &CPhysicalObject::AddImpulse,
+		"AddImpulseAtPosition", &CPhysicalObject::AddImpulseAtPosition,
+		"WakeUp", &CPhysicalObject::WakeUp,
 		"ClearForces", &CPhysicalObject::ClearForces,
 		"SetCollisionDetectionMode", &CPhysicalObject::SetCollisionDetectionMode,
 		"GetCollisionMode", &CPhysicalObject::GetCollisionDetectionMode,
-		"SetKinematic", &CPhysicalObject::SetKinematic
+		"SetKinematic", &CPhysicalObject::SetKinematic,
+		"IsKinematic", &CPhysicalObject::IsKinematic,
+		"GetLinearDamping", &CPhysicalObject::GetLinearDamping,
+		"SetLinearDamping", &CPhysicalObject::SetLinearDamping,
+		"GetAngularDamping", &CPhysicalObject::GetAngularDamping,
+		"SetAngularDamping", &CPhysicalObject::SetAngularDamping,
+		"GetGravityScale", &CPhysicalObject::GetGravityScale,
+		"SetGravityScale", &CPhysicalObject::SetGravityScale,
+		"GetCollisionGroup", &CPhysicalObject::GetCollisionGroup,
+		"SetCollisionGroup", &CPhysicalObject::SetCollisionGroup,
+		"GetCollisionMask", &CPhysicalObject::GetCollisionMask,
+		"SetCollisionMask", &CPhysicalObject::SetCollisionMask,
+		"IsSleeping", &CPhysicalObject::IsSleeping
 	);
 
 	p_luaState.new_usertype<CPhysicalBox>("PhysicalBox",
@@ -190,6 +207,18 @@ void BindLuaComponents(sol::state& p_luaState)
 		"SetRadius", &CPhysicalCapsule::SetRadius,
 		"GetHeight", &CPhysicalCapsule::GetHeight,
 		"SetHeight", &CPhysicalCapsule::SetHeight
+	);
+
+	p_luaState.new_usertype<CPhysicalCylinder>("PhysicalCylinder",
+		sol::base_classes, sol::bases<CPhysicalObject>(),
+		"GetRadius", &CPhysicalCylinder::GetRadius,
+		"SetRadius", &CPhysicalCylinder::SetRadius,
+		"GetHeight", &CPhysicalCylinder::GetHeight,
+		"SetHeight", &CPhysicalCylinder::SetHeight
+	);
+
+	p_luaState.new_usertype<CPhysicalPlane>("PhysicalPlane",
+		sol::base_classes, sol::bases<CPhysicalObject>()
 	);
 
 	p_luaState.new_enum<OvRendering::Settings::EProjectionMode>("ProjectionMode", {

@@ -5,10 +5,16 @@
 */
 
 #include <algorithm>
+#include <cmath>
 
 #include <bullet/btBulletCollisionCommon.h>
 
 #include <OvPhysics/Entities/PhysicalSphere.h>
+
+namespace
+{
+	constexpr float kMinDimension = 1e-4f;
+}
 
 OvPhysics::Entities::PhysicalSphere::PhysicalSphere(float p_radius) : PhysicalObject()
 {
@@ -24,6 +30,8 @@ OvPhysics::Entities::PhysicalSphere::PhysicalSphere(OvMaths::FTransform & p_tran
 
 void OvPhysics::Entities::PhysicalSphere::SetRadius(float p_radius)
 {
+	p_radius = std::max(std::abs(p_radius), kMinDimension);
+
 	if (p_radius != m_radius)
 		RecreateCollisionShape(p_radius);
 }
@@ -33,11 +41,10 @@ float OvPhysics::Entities::PhysicalSphere::GetRadius() const
 	return m_radius;
 }
 
-
 void OvPhysics::Entities::PhysicalSphere::CreateCollisionShape(float p_radius)
 {
-	m_shape = std::make_unique<btSphereShape>(p_radius);
-	m_radius = p_radius;
+	m_radius = std::max(std::abs(p_radius), kMinDimension);
+	m_shape = std::make_unique<btSphereShape>(m_radius);
 }
 
 void OvPhysics::Entities::PhysicalSphere::RecreateCollisionShape(float p_radius)

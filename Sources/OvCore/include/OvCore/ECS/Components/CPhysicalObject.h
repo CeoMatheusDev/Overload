@@ -33,10 +33,28 @@ namespace OvCore::ECS::Components
 		void AddForce(const OvMaths::FVector3& p_force);
 
 		/**
+		* Add a torque to the rigidbody
+		* @param p_torque
+		*/
+		void AddTorque(const OvMaths::FVector3& p_torque);
+
+		/**
 		* Add an impulse to the rigidbody
 		* @param p_impulse
 		*/
 		void AddImpulse(const OvMaths::FVector3& p_impulse);
+
+		/**
+		* Add an impulse at a given world position to the rigidbody
+		* @param p_impulse
+		* @param p_worldPosition
+		*/
+		void AddImpulseAtPosition(const OvMaths::FVector3& p_impulse, const OvMaths::FVector3& p_worldPosition);
+
+		/**
+		* Wake the rigidbody up (unless it is ALWAYS_SLEEPING)
+		*/
+		void WakeUp();
 
 		/**
 		* Clear forces
@@ -72,6 +90,36 @@ namespace OvCore::ECS::Components
 		* Returns the angular of the physical object
 		*/
 		OvMaths::FVector3 GetAngularVelocity() const;
+
+		/**
+		* Returns the linear damping of the physical object (0 = none, 1 = full)
+		*/
+		float GetLinearDamping() const;
+
+		/**
+		* Returns the angular damping of the physical object (0 = none, 1 = full)
+		*/
+		float GetAngularDamping() const;
+
+		/**
+		* Returns the gravity scale of the physical object (multiplier of the world gravity)
+		*/
+		float GetGravityScale() const;
+
+		/**
+		* Returns the collision group of the physical object (broadphase filter bits)
+		*/
+		int GetCollisionGroup() const;
+
+		/**
+		* Returns the collision mask of the physical object (broadphase filter bits, -1 = all)
+		*/
+		int GetCollisionMask() const;
+
+		/**
+		* Returns true if the physical object is currently sleeping
+		*/
+		bool IsSleeping() const;
 
 		/**
 		* Returns the linear factor of the physical object
@@ -121,6 +169,36 @@ namespace OvCore::ECS::Components
 		* @param p_mass
 		*/
 		void SetFriction(float p_friction);
+
+		/**
+		* Defines a new linear damping for the physical object (clamped to [0, 1])
+		* @param p_linearDamping
+		*/
+		void SetLinearDamping(float p_linearDamping);
+
+		/**
+		* Defines a new angular damping for the physical object (clamped to [0, 1])
+		* @param p_angularDamping
+		*/
+		void SetAngularDamping(float p_angularDamping);
+
+		/**
+		* Defines a new gravity scale for the physical object (clamped to >= 0)
+		* @param p_gravityScale
+		*/
+		void SetGravityScale(float p_gravityScale);
+
+		/**
+		* Defines a new collision group for the physical object (broadphase filter bits)
+		* @param p_group
+		*/
+		void SetCollisionGroup(int p_group);
+
+		/**
+		* Defines a new collision mask for the physical object (broadphase filter bits)
+		* @param p_mask
+		*/
+		void SetCollisionMask(int p_mask);
 
 		/**
 		* Defines a new linear velocity for the physical object

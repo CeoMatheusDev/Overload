@@ -283,10 +283,15 @@ void BindLuaGlobal(sol::state& p_luaState)
 
 	p_luaState.new_usertype<PhysicsWrapper::RaycastHit>("RaycastHit",
 		"FirstResultObject", &PhysicsWrapper::RaycastHit::FirstResultObject,
-		"ResultObjects", &PhysicsWrapper::RaycastHit::ResultObjects
+		"ResultObjects", &PhysicsWrapper::RaycastHit::ResultObjects,
+		"HitPoint", &PhysicsWrapper::RaycastHit::HitPoint,
+		"HitNormal", &PhysicsWrapper::RaycastHit::HitNormal,
+		"HitDistance", &PhysicsWrapper::RaycastHit::HitDistance
 	);
 
 	p_luaState.create_named_table("Physics",
-		"Raycast", [](const OvMaths::FVector3& p_origin, const OvMaths::FVector3& p_direction, float p_distance) { return PhysicsWrapper::Raycast(p_origin, p_direction, p_distance); }
+		"Raycast", [](const OvMaths::FVector3& p_origin, const OvMaths::FVector3& p_direction, float p_distance) { return PhysicsWrapper::Raycast(p_origin, p_direction, p_distance); },
+		"SphereCast", [](const OvMaths::FVector3& p_origin, const OvMaths::FVector3& p_direction, float p_radius, float p_distance) { return PhysicsWrapper::SphereCast(p_origin, p_direction, p_radius, p_distance); },
+		"OverlapSphere", [](const OvMaths::FVector3& p_center, float p_radius) { return PhysicsWrapper::OverlapSphere(p_center, p_radius); }
 	);
 }

@@ -51,7 +51,18 @@ namespace OvTools::Eventing
 	template<class... ArgTypes>
 	void Event<ArgTypes...>::Invoke(ArgTypes... p_args)
 	{
+		/* Invoke from a snapshot of the callbacks: handlers may add/remove
+		 * listeners, or even destroy the object owning this event (a common
+		 * physics pattern: removing a body on collision), which would
+		 * otherwise corrupt the iteration. Listeners removed during the
+		 * invocation are still called for this round (snapshot semantics). */
+		std::vector<Callback> callbacks;
+		callbacks.reserve(m_callbacks.size());
+
 		for (auto const& [key, value] : m_callbacks)
-			value(p_args...);
+			callbacks.push_back(value);
+
+		for (auto& callback : callbacks)
+			callback(p_args...);
 	}
 }
