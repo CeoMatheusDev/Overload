@@ -127,6 +127,11 @@ void OvRendering::Core::ABaseRenderer::SetViewport(uint32_t p_x, uint32_t p_y, u
 	m_driver.SetViewport(p_x, p_y, p_width, p_height);
 }
 
+void OvRendering::Core::ABaseRenderer::SetScissor(int32_t p_x, int32_t p_y, uint32_t p_width, uint32_t p_height)
+{
+	m_driver.SetScissor(p_x, p_y, p_width, p_height);
+}
+
 void OvRendering::Core::ABaseRenderer::Clear(
 	bool p_colorBuffer,
 	bool p_depthBuffer,
@@ -202,15 +207,11 @@ bool OvRendering::Core::ABaseRenderer::IsDrawable(const Entities::Drawable& p_dr
 		p_drawable.material->GetGPUInstances() > 0;
 }
 
-void OvRendering::Core::ABaseRenderer::DrawEntity(
+OvRendering::Data::PipelineState OvRendering::Core::ABaseRenderer::PrepareDrawable(
 	OvRendering::Data::PipelineState p_pso,
 	const Entities::Drawable& p_drawable
 )
 {
-	ZoneScoped;
-
-	OVASSERT(IsDrawable(p_drawable), "Submitted an entity that isn't properly configured!");
-
 	p_pso.depthWriting = p_drawable.stateMask.depthWriting;
 	p_pso.colorWriting.mask = p_drawable.stateMask.colorWriting ? 0xFF : 0x00;
 	p_pso.blending = p_drawable.stateMask.blendable;
@@ -257,11 +258,49 @@ void OvRendering::Core::ABaseRenderer::DrawEntity(
 
 	m_previousMaterialSignature = signature;
 
+	return p_pso;
+}
+
+void OvRendering::Core::ABaseRenderer::DrawEntity(
+	OvRendering::Data::PipelineState p_pso,
+	const Entities::Drawable& p_drawable
+)
+{
+	ZoneScoped;
+
+	OVASSERT(IsDrawable(p_drawable), "Submitted an entity that isn't properly configured!");
+
+	p_pso = PrepareDrawable(p_pso, p_drawable);
+
 	m_driver.Draw(
 		p_pso,
 		p_drawable.mesh.value(),
 		p_drawable.primitiveMode,
 		p_drawable.material->GetGPUInstances()
+	);
+
+	p_drawable.material->Unbind();
+}
+
+void OvRendering::Core::ABaseRenderer::DrawEntityRange(
+	OvRendering::Data::PipelineState p_pso,
+	const Entities::Drawable& p_drawable,
+	uint32_t p_firstIndex,
+	uint32_t p_indexCount
+)
+{
+	ZoneScoped;
+
+	OVASSERT(IsDrawable(p_drawable), "Submitted an entity that isn't properly configured!");
+
+	p_pso = PrepareDrawable(p_pso, p_drawable);
+
+	m_driver.DrawRange(
+		p_pso,
+		p_drawable.mesh.value(),
+		p_firstIndex,
+		p_indexCount,
+		p_drawable.primitiveMode
 	);
 
 	p_drawable.material->Unbind();

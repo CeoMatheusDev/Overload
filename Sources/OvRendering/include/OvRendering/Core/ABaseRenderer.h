@@ -74,6 +74,15 @@ namespace OvRendering::Core
 		void SetViewport(uint32_t p_x, uint32_t p_y, uint32_t p_width, uint32_t p_height);
 
 		/**
+		* Defines the scissor box, effective when the pipeline state enables the scissor test
+		* @param p_x
+		* @param p_y
+		* @param p_width
+		* @param p_height
+		*/
+		void SetScissor(int32_t p_x, int32_t p_y, uint32_t p_width, uint32_t p_height);
+
+		/**
 		* Clear the screen
 		* @param p_colorBuffer
 		* @param p_depthBuffer
@@ -120,6 +129,21 @@ namespace OvRendering::Core
 			const Entities::Drawable& p_drawable
 		);
 
+		/**
+		* Draws a contiguous range of indices of a drawable's mesh with the drawable's material and state.
+		* Used when several draws share one mesh (e.g. batched runtime UI)
+		* @param p_pso
+		* @param p_drawable
+		* @param p_firstIndex
+		* @param p_indexCount
+		*/
+		void DrawEntityRange(
+			OvRendering::Data::PipelineState p_pso,
+			const Entities::Drawable& p_drawable,
+			uint32_t p_firstIndex,
+			uint32_t p_indexCount
+		);
+
 	protected:
 		Data::FrameDescriptor m_frameDescriptor;
 		Context::Driver& m_driver;
@@ -128,6 +152,17 @@ namespace OvRendering::Core
 		OvRendering::Resources::Mesh m_unitQuad;
 		OvRendering::Data::PipelineState m_basePipelineState;
 		bool m_isDrawing;
+		/**
+		* Applies the drawable's state mask and binds its material. Returns the pipeline state to draw with.
+		* The caller must issue the draw and then unbind the material
+		* @param p_pso
+		* @param p_drawable
+		*/
+		OvRendering::Data::PipelineState PrepareDrawable(
+			OvRendering::Data::PipelineState p_pso,
+			const Entities::Drawable& p_drawable
+		);
+
 		std::optional<OvRendering::Data::MaterialSignatureSet> m_previousMaterialSignature = std::nullopt;
 
 	private:
