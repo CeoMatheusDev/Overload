@@ -498,6 +498,8 @@ void OvCore::SceneSystem::Scene::OnSerialize(tinyxml2::XMLDocument & p_doc, tiny
 
 void OvCore::SceneSystem::Scene::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_root)
 {
+	if (!p_root) return;
+
 	tinyxml2::XMLNode* actorsRoot = p_root->FirstChildElement("actors");
 
 	if (actorsRoot)

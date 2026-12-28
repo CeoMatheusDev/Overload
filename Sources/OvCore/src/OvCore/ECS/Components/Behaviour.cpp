@@ -208,6 +208,8 @@ void OvCore::ECS::Components::Behaviour::OnSerialize(tinyxml2::XMLDocument & p_d
 
 void OvCore::ECS::Components::Behaviour::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::XMLNode * p_node)
 {
+	if (!p_node) return;
+
 	const tinyxml2::XMLElement* propsNode = p_node->FirstChildElement("script_properties");
 	if (!propsNode) return;
 
@@ -250,7 +252,14 @@ void OvCore::ECS::Components::Behaviour::OnDeserialize(tinyxml2::XMLDocument & p
 		{
 			uint64_t guid = 0;
 			if (const char* text = elem->GetText())
-				guid = std::stoull(text);
+				try
+				{
+					guid = std::stoull(text);
+				}
+				catch (...)
+				{
+					guid = 0;
+				}
 			val = OvCore::Scripting::ActorRef{guid};
 		}
 		else
