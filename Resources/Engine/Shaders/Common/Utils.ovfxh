@@ -173,6 +173,9 @@ vec3 ComputeNormal(vec2 texCoords, vec3 normal, sampler2D normalMap, mat3 TBN)
     return normalize(TBN * tangentNormal);
 }
 
+// Screen-space derivatives (dFdx/dFdy) only exist in fragment shaders, so this overload is
+// excluded from vertex stages, which define OV_VERTEX_SHADER.
+#ifndef OV_VERTEX_SHADER
 // Normal mapping through a per-pixel cotangent frame derived from screen-space
 // derivatives of the world position and UVs (Mikkelsen's perturbNormal2Arb
 // approach). Unlike the vertex-tangent TBN above, this stays correct under
@@ -204,6 +207,7 @@ vec3 ComputeNormal(vec2 texCoords, vec3 normal, sampler2D normalMap, mat3 TBN, v
     const mat3 cotangentFrame = mat3(T * invScale, B * invScale, N);
     return normalize(cotangentFrame * tangentNormal);
 }
+#endif
 
 // [Deprecated] Kept for backward compatibility. Prefer using `ComputeNormal()` without the `enableNormalMapping` parameter,
 // and handle branching using preprocessor directives instead.

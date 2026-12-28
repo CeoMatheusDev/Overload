@@ -5,6 +5,7 @@
 
 #shader vertex
 #version 450 core
+#define OV_VERTEX_SHADER
 
 #include ":Shaders/Common/Buffers/EngineUBO.ovfxh"
 #include ":Shaders/Common/Skinning.ovfxh"
