@@ -78,6 +78,14 @@ namespace baregl
 		void DrawElements(types::EPrimitiveMode p_primitiveMode, uint32_t p_indexCount);
 
 		/**
+		* Renders a range of indexed elements, starting at p_firstIndex (in indices, not bytes).
+		* @param p_primitiveMode Specifies the kind of primitives to render.
+		* @param p_indexCount The number of elements to render.
+		* @param p_firstIndex The index of the first element to render.
+		*/
+		void DrawElementsRange(types::EPrimitiveMode p_primitiveMode, uint32_t p_indexCount, uint32_t p_firstIndex);
+
+		/**
 		* Renders multiple instances of a set of elements.
 		* @param p_primitiveMode Specifies the kind of primitives to render.
 		* @param p_indexCount The number of elements to render.
@@ -230,6 +238,15 @@ namespace baregl
 		* @param p_height The height of the viewport.
 		*/
 		void SetViewport(uint32_t p_x, uint32_t p_y, uint32_t p_width, uint32_t p_height);
+
+		/**
+		* Defines the scissor box. Only effective when the SCISSOR_TEST capability is enabled.
+		* @param p_x The lower left x-coordinate of the scissor box.
+		* @param p_y The lower left y-coordinate of the scissor box.
+		* @param p_width The width of the scissor box.
+		* @param p_height The height of the scissor box.
+		*/
+		void SetScissor(int32_t p_x, int32_t p_y, uint32_t p_width, uint32_t p_height);
 
 		/**
 		* Returns the value or values for a given parameter

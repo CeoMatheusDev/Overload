@@ -333,6 +333,11 @@ namespace baregl
 		glDrawElements(utils::EnumToValue<GLenum>(p_primitiveMode), p_indexCount, GL_UNSIGNED_INT, nullptr);
 	}
 
+	void Context::DrawElementsRange(types::EPrimitiveMode p_primitiveMode, uint32_t p_indexCount, uint32_t p_firstIndex)
+	{
+		glDrawElements(utils::EnumToValue<GLenum>(p_primitiveMode), p_indexCount, GL_UNSIGNED_INT, reinterpret_cast<const void*>(static_cast<uintptr_t>(p_firstIndex) * sizeof(uint32_t)));
+	}
+
 	void Context::DrawElementsInstanced(types::EPrimitiveMode p_primitiveMode, uint32_t p_indexCount, uint32_t p_instances)
 	{
 		glDrawElementsInstanced(utils::EnumToValue<GLenum>(p_primitiveMode), p_indexCount, GL_UNSIGNED_INT, nullptr, p_instances);
@@ -445,6 +450,11 @@ namespace baregl
 	void Context::SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height)
 	{
 		glViewport(x, y, width, height);
+	}
+
+	void Context::SetScissor(int32_t x, int32_t y, uint32_t width, uint32_t height)
+	{
+		glScissor(x, y, width, height);
 	}
 
 	template<auto PName>

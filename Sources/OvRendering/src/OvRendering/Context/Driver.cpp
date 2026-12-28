@@ -214,6 +214,31 @@ void OvRendering::Context::Driver::Draw(
 	}
 }
 
+void OvRendering::Context::Driver::DrawRange(
+	Data::PipelineState p_pso,
+	const Resources::IMesh& p_mesh,
+	uint32_t p_firstIndex,
+	uint32_t p_indexCount,
+	baregl::types::EPrimitiveMode p_primitiveMode
+)
+{
+	ZoneScoped;
+
+	if (p_indexCount > 0)
+	{
+		SetPipelineState(p_pso);
+
+		p_mesh.Bind();
+		m_gfxContext->DrawElementsRange(p_primitiveMode, p_indexCount, p_firstIndex);
+		p_mesh.Unbind();
+	}
+}
+
+void OvRendering::Context::Driver::SetScissor(int32_t p_x, int32_t p_y, uint32_t p_width, uint32_t p_height)
+{
+	m_gfxContext->SetScissor(p_x, p_y, p_width, p_height);
+}
+
 void OvRendering::Context::Driver::SetPipelineState(OvRendering::Data::PipelineState p_state)
 {
 	using namespace baregl::types;

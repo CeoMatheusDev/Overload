@@ -96,6 +96,32 @@ namespace OvRendering::Context
 		);
 
 		/**
+		* Draws a contiguous range of indices of a mesh. The mesh must be indexed.
+		* Used by batched geometry (e.g. runtime UI) that shares one vertex/index buffer across several draws
+		* @param p_pso
+		* @param p_mesh
+		* @param p_firstIndex
+		* @param p_indexCount
+		* @param p_primitiveMode
+		*/
+		void DrawRange(
+			OvRendering::Data::PipelineState p_pso,
+			const Resources::IMesh& p_mesh,
+			uint32_t p_firstIndex,
+			uint32_t p_indexCount,
+			baregl::types::EPrimitiveMode p_primitiveMode = baregl::types::EPrimitiveMode::TRIANGLES
+		);
+
+		/**
+		* Defines the scissor box, effective when the scissor test is enabled in the pipeline state
+		* @param p_x
+		* @param p_y
+		* @param p_width
+		* @param p_height
+		*/
+		void SetScissor(int32_t p_x, int32_t p_y, uint32_t p_width, uint32_t p_height);
+
+		/**
 		* Create a pipeline state from the default state
 		*/
 		Data::PipelineState CreatePipelineState() const;
