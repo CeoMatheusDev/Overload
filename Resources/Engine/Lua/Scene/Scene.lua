@@ -36,3 +36,17 @@ function Scene:CreateActor(...) end
 ---@overload fun(self: Scene, prefab: Prefab, parent: Actor): Actor|nil
 ---@return Actor|nil
 function Scene:InstantiatePrefab(...) end
+
+--- Destroys an actor
+---@param actor Actor
+function Scene:DestroyActor(actor) end
+
+--- Finds an actor by its ID
+---@param id integer
+---@return Actor|nil
+function Scene:FindActorByID(id) end
+
+--- Finds an actor by its GUID (hex string returned by Actor:GetGUID(), or a raw integer)
+---@param guid string|integer
+---@return Actor|nil
+function Scene:FindActorByGUID(guid) end

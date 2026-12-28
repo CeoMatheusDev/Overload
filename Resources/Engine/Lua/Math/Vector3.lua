@@ -106,3 +106,16 @@ function Vector3.AngleBetween(from, to) end
 ---@param b Vector3
 ---@return number
 function Vector3.Distance(a, b) end
+
+
+--- Squared length of the vector (cheaper than Length)
+---@return number
+function Vector3:LengthSquared() end
+
+--- Returns a normalized copy of this vector
+---@return Vector3
+function Vector3:Normalized() end
+
+--- Returns a vector with absolute (non-negative) components
+---@return Vector3
+function Vector3:Abs() end

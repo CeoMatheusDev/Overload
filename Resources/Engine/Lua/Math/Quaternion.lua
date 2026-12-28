@@ -132,3 +132,14 @@ function Quaternion:ToMatrix3() end
 --- Returns a rotation matrix (4x4) out of the given quaternion
 ---@return Matrix4
 function Quaternion:ToMatrix4() end
+
+
+--- Returns the identity rotation
+---@return Quaternion
+function Quaternion.Identity() end
+
+--- Returns a rotation whose forward is the given direction (forward is +Z)
+---@param forward Vector3
+---@param up Vector3
+---@return Quaternion
+function Quaternion.LookAt(forward, up) end

@@ -4,9 +4,12 @@
 * @licence: MIT
 */
 
+#include <cmath>
+
 #include <sol/sol.hpp>
 
-#include <OvCore/ECS/Actor.h>  
+#include <OvCore/ECS/Actor.h>
+#include <OvRendering/Geometry/BoundingSphere.h>  
 #include <OvCore/ECS/Components/CAmbientBoxLight.h>  
 #include <OvCore/ECS/Components/CAmbientSphereLight.h>  
 #include <OvCore/ECS/Components/CAudioListener.h>  
@@ -65,7 +68,37 @@ void BindLuaComponents(sol::state& p_luaState)
 		"GetLocalRight", &CTransform::GetLocalRight,
 		"GetWorldForward", &CTransform::GetWorldForward,
 		"GetWorldUp", &CTransform::GetWorldUp,
-		"GetWorldRight", &CTransform::GetWorldRight
+		"GetWorldRight", &CTransform::GetWorldRight,
+		"SetParent", &CTransform::SetParent,
+		"RemoveParent", &CTransform::RemoveParent,
+		"HasParent", &CTransform::HasParent,
+
+		/* Convenience helpers */
+		// Moves the transform by the given offset in local space
+		"Translate", [](CTransform& p_this, const FVector3& p_offset) {
+			p_this.SetLocalPosition(p_this.GetLocalPosition() + p_offset);
+		},
+		// Applies the given rotation in local space (current * rotation)
+		"Rotate", [](CTransform& p_this, const FQuaternion& p_rotation) {
+			p_this.SetLocalRotation(p_this.GetLocalRotation() * p_rotation);
+		},
+		// Orients the transform so its forward axis points towards the given world-space target
+		"LookAt", [](CTransform& p_this, const FVector3& p_target) {
+			const auto direction = p_target - p_this.GetWorldPosition();
+			if (FVector3::Length(direction) < 1e-6f)
+			{
+				return;
+			}
+
+			const auto forward = FVector3::Normalize(direction);
+			auto up = FVector3::Up;
+			if (std::abs(FVector3::Dot(forward, up)) > 0.999f)
+			{
+				up = FVector3::Right; // Target almost straight up/down: pick another hint
+			}
+
+			p_this.SetWorldRotation(FQuaternion::LookAt(forward, up));
+		}
 	);
 
 	p_luaState.new_enum<OvCore::ECS::Components::CModelRenderer::EFrustumBehaviour>("FrustumBehaviour", {
@@ -75,6 +108,14 @@ void BindLuaComponents(sol::state& p_luaState)
 		{"CUSTOM_BOUNDS", OvCore::ECS::Components::CModelRenderer::EFrustumBehaviour::CUSTOM_BOUNDS}
 	});
 
+	p_luaState.new_usertype<OvRendering::Geometry::BoundingSphere>("BoundingSphere",
+		sol::constructors<
+			OvRendering::Geometry::BoundingSphere(const FVector3&, float)
+		>(),
+		"position", &OvRendering::Geometry::BoundingSphere::position,
+		"radius", &OvRendering::Geometry::BoundingSphere::radius
+	);
+
 	p_luaState.new_usertype<CModelRenderer>("ModelRenderer",
 		sol::base_classes, sol::bases<AComponent>(),
 		"GetModel", &CModelRenderer::GetModel,
@@ -83,12 +124,38 @@ void BindLuaComponents(sol::state& p_luaState)
 			p_this.SetModel(p_model);
 		},
 		"GetFrustumBehaviour", &CModelRenderer::GetFrustumBehaviour,
-		"SetFrustumBehaviour", &CModelRenderer::SetFrustumBehaviour
+		"SetFrustumBehaviour", &CModelRenderer::SetFrustumBehaviour,
+		"GetCustomBoundingSphere", &CModelRenderer::GetCustomBoundingSphere,
+		"SetCustomBoundingSphere", &CModelRenderer::SetCustomBoundingSphere
 	);
+
+	p_luaState.new_enum<OvCore::Rendering::EVisibilityFlags>("VisibilityFlags", {
+		{"NONE", OvCore::Rendering::EVisibilityFlags::NONE},
+		{"GEOMETRY", OvCore::Rendering::EVisibilityFlags::GEOMETRY},
+		{"SHADOW", OvCore::Rendering::EVisibilityFlags::SHADOW},
+		{"REFLECTION", OvCore::Rendering::EVisibilityFlags::REFLECTION},
+		{"ALL", OvCore::Rendering::EVisibilityFlags::ALL}
+	});
 
 	p_luaState.new_usertype<CMaterialRenderer>("MaterialRenderer",
 		sol::base_classes, sol::bases<AComponent>(),
 		"SetMaterial", &CMaterialRenderer::SetMaterialAtIndex,
+		"GetMaterial", &CMaterialRenderer::GetMaterialAtIndex,
+		"RemoveMaterialAtIndex", &CMaterialRenderer::RemoveMaterialAtIndex,
+		"GetMaterialCount", [](CMaterialRenderer& p_this) {
+			uint32_t count = 0;
+			for (const auto* material : p_this.GetMaterials())
+			{
+				if (material)
+				{
+					++count;
+				}
+			}
+			return count;
+		},
+		"GetVisibilityFlags", &CMaterialRenderer::GetVisibilityFlags,
+		"SetVisibilityFlags", &CMaterialRenderer::SetVisibilityFlags,
+		"HasVisibilityFlags", &CMaterialRenderer::HasVisibilityFlags,
 		"SetUserMatrixElement", &CMaterialRenderer::SetUserMatrixElement,
 		"GetUserMatrixElement", &CMaterialRenderer::GetUserMatrixElement
 	);
@@ -248,10 +315,10 @@ void BindLuaComponents(sol::state& p_luaState)
 
 	p_luaState.new_usertype<CLight>("Light",
 		sol::base_classes, sol::bases<AComponent>(),
-		"GetColor", &CPointLight::GetColor,
-		"GetIntensity", &CPointLight::GetIntensity,
-		"SetColor", &CPointLight::SetColor,
-		"SetIntensity", &CPointLight::SetIntensity
+		"GetColor", &CLight::GetColor,
+		"GetIntensity", &CLight::GetIntensity,
+		"SetColor", &CLight::SetColor,
+		"SetIntensity", &CLight::SetIntensity
 	);
 
 	p_luaState.new_usertype<CPointLight>("PointLight",
@@ -293,7 +360,9 @@ void BindLuaComponents(sol::state& p_luaState)
 	p_luaState.new_usertype<CDirectionalLight>("DirectionalLight",
 		sol::base_classes, sol::bases<CLight>(),
 		"GetCastShadow", &CDirectionalLight::GetCastShadows,
+		"GetCastShadows", &CDirectionalLight::GetCastShadows,
 		"SetCastShadow", &CDirectionalLight::SetCastShadows,
+		"SetCastShadows", &CDirectionalLight::SetCastShadows,
 		"GetShadowAreaSize", &CDirectionalLight::GetShadowAreaSize,
 		"SetShadowAreaSize", &CDirectionalLight::SetShadowAreaSize,
 		"GetShadowFollowCamera", &CDirectionalLight::GetShadowFollowCamera,
@@ -312,6 +381,7 @@ void BindLuaComponents(sol::state& p_luaState)
 		"GetVolume", &CAudioSource::GetVolume,
 		"GetPan", &CAudioSource::GetPan,
 		"IsLooped", &CAudioSource::IsLooped,
+		"IsAutoplayed", &CAudioSource::IsAutoplayed,
 		"GetPitch", &CAudioSource::GetPitch,
 		"IsPlaying", &CAudioSource::IsPlaying,
 		"IsSpatial", &CAudioSource::IsSpatial,
@@ -320,6 +390,7 @@ void BindLuaComponents(sol::state& p_luaState)
 		"SetVolume", &CAudioSource::SetVolume,
 		"SetPan", &CAudioSource::SetPan,
 		"SetLooped", &CAudioSource::SetLooped,
+		"SetAutoplay", &CAudioSource::SetAutoplay,
 		"SetPitch", &CAudioSource::SetPitch,
 		"SetSpatial", &CAudioSource::SetSpatial,
 		"SetAttenuationThreshold", &CAudioSource::SetAttenuationThreshold
@@ -370,12 +441,24 @@ void BindLuaComponents(sol::state& p_luaState)
 		sol::base_classes, sol::bases<OvCore::Rendering::PostProcess::EffectSettings>()
 	);
 
+	// The settings getters are exposed as mutable references on purpose: the
+	// C++ accessors return const&, but scripts are expected to tweak fields
+	// in place (stack:GetBloomSettings().Intensity = 2.0). Handing sol a
+	// const userdata would make those writes silently fail or error.
 	p_luaState.new_usertype<CPostProcessStack>("PostProcessStack",
 		sol::base_classes, sol::bases<AComponent>(),
-		"GetTonemappingSettings", &CPostProcessStack::GetTonemappingSettings,
-		"GetBloomSettings", &CPostProcessStack::GetBloomSettings,
-		"GetAutoExposureSettings", &CPostProcessStack::GetAutoExposureSettings,
-		"GetFXAASettings", &CPostProcessStack::GetFXAASettings,
+		"GetTonemappingSettings", [](CPostProcessStack& p_this) -> OvCore::Rendering::PostProcess::TonemappingSettings& {
+			return const_cast<OvCore::Rendering::PostProcess::TonemappingSettings&>(p_this.GetTonemappingSettings());
+		},
+		"GetBloomSettings", [](CPostProcessStack& p_this) -> OvCore::Rendering::PostProcess::BloomSettings& {
+			return const_cast<OvCore::Rendering::PostProcess::BloomSettings&>(p_this.GetBloomSettings());
+		},
+		"GetAutoExposureSettings", [](CPostProcessStack& p_this) -> OvCore::Rendering::PostProcess::AutoExposureSettings& {
+			return const_cast<OvCore::Rendering::PostProcess::AutoExposureSettings&>(p_this.GetAutoExposureSettings());
+		},
+		"GetFXAASettings", [](CPostProcessStack& p_this) -> OvCore::Rendering::PostProcess::FXAASettings& {
+			return const_cast<OvCore::Rendering::PostProcess::FXAASettings&>(p_this.GetFXAASettings());
+		},
 		"SetTonemappingSettings", &CPostProcessStack::SetTonemappingSettings,
 		"SetBloomSettings", &CPostProcessStack::SetBloomSettings,
 		"SetAutoExposureSettings", &CPostProcessStack::SetAutoExposureSettings,
@@ -417,6 +500,8 @@ void BindLuaComponents(sol::state& p_luaState)
 		"GetInfluenceSize", &CReflectionProbe::GetInfluenceSize,
 		"SetBoxProjection", &CReflectionProbe::SetBoxProjection,
 		"IsBoxProjectionEnabled", &CReflectionProbe::IsBoxProjectionEnabled,
+		"GetBrightness", &CReflectionProbe::GetBrightness,
+		"SetBrightness", &CReflectionProbe::SetBrightness,
 		"RequestCapture", &CReflectionProbe::RequestCapture,
 		"GetCubemap", &CReflectionProbe::GetCubemap
 	);

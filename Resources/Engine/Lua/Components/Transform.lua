@@ -115,3 +115,26 @@ function Transform:GetWorldRight() end
 --- Returns the actor that owns this component
 ---@return Actor
 function Transform:GetOwner() end
+
+--- Moves the transform by a local-space offset
+---@param offset Vector3
+function Transform:Translate(offset) end
+
+--- Rotates the transform by the given rotation (applied in local space)
+---@param rotation Quaternion
+function Transform:Rotate(rotation) end
+
+--- Rotates the transform so that its forward (+Z) points towards the target world position
+---@param target Vector3
+function Transform:LookAt(target) end
+
+--- Returns true if the transform has a parent
+---@return boolean
+function Transform:HasParent() end
+
+--- Sets the parent of the owner actor (keeps the local transform as-is)
+---@param parent Actor
+function Transform:SetParent(parent) end
+
+--- Detaches the owner actor from its parent
+function Transform:RemoveParent() end
