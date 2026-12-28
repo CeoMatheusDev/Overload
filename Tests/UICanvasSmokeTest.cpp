@@ -10,7 +10,7 @@
 * Build (from repo root, after `make OvCore config=debug_x64` built the static libraries in Bin/Debug):
 *   clang++ -std=c++20 -O1 -g -fsanitize=undefined <include dirs of OvCore and its dependencies> \
 *     Tests/UICanvasSmokeTest.cpp -o ui_canvas_smoke_test \
-*     $(ls Bin/Debug/*/*.a) -lpthread -ldl -lm
+*     <all static libraries under Bin/Debug> -lpthread -ldl -lm
 * The OvCore sources are compiled with the same UBSan runtime (zig's clang), so -fsanitize=undefined is required at link time.
 * Run: ./ui_canvas_smoke_test   (exit code 0 = all checks passed)
 */
