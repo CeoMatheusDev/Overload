@@ -26,6 +26,7 @@
 #include <OvCore/ECS/Components/CPostProcessStack.h>
 #include <OvCore/ECS/Components/CRectTransform.h>
 #include <OvCore/ECS/Components/CCanvas.h>
+#include <OvCore/ECS/Components/CUIImage.h>
 #include <OvCore/ECS/Components/CReflectionProbe.h>
 #include <OvCore/ECS/Components/CSkinnedMeshRenderer.h>
 #include <OvCore/ECS/Components/CSpotLight.h>
@@ -617,6 +618,7 @@ void OvCore::ECS::Actor::OnDeserialize(tinyxml2::XMLDocument & p_doc, tinyxml2::
 				else if (IsType<CSkinnedMeshRenderer>(componentType)) component = &AddComponent<CSkinnedMeshRenderer>();
 				else if (IsType<CRectTransform>(componentType)) component = &AddComponent<CRectTransform>();
 				else if (IsType<CCanvas>(componentType)) component = &AddComponent<CCanvas>();
+				else if (IsType<CUIImage>(componentType)) component = &AddComponent<CUIImage>();
 
 				if (component)
 				{

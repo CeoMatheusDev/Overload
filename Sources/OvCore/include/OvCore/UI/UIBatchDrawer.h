@@ -10,8 +10,6 @@
 #include <vector>
 
 #include <OvMaths/FVector2.h>
-#include <OvRendering/Context/Driver.h>
-#include <OvRendering/Data/PipelineState.h>
 #include <OvRendering/Resources/DynamicMesh.h>
 
 #include <OvCore/UI/UIBatch.h>
@@ -19,11 +17,21 @@
 namespace OvCore::UI
 {
 	/**
-	* Uploads a built UI frame to a DynamicMesh and issues one draw per batch.
-	* The caller binds the UI program before calling Draw; the texture of each batch is bound by a callback
-	* (a template parameter, so no std::function allocation happens per frame).
-	* Clipped batches set the scissor box to the clip rectangle converted to framebuffer pixels;
-	* unclipped batches use the full viewport.
+	* Integer scissor box in framebuffer pixels
+	*/
+	struct UIScissorBox
+	{
+		int32_t x = 0;
+		int32_t y = 0;
+		uint32_t width = 0;
+		uint32_t height = 0;
+	};
+
+	/**
+	* Uploads a built UI frame to the GPU mesh and invokes a callback for each batch.
+	* The callback receives the batch and the scissor box it must draw with (the clip rectangle converted to
+	* framebuffer pixels, or the full viewport for unclipped batches). Drawing, texture binding and scissor
+	* application are the caller's job, so the same drawer works with the regular material/draw path.
 	*/
 	class UIBatchDrawer
 	{
@@ -34,22 +42,18 @@ namespace OvCore::UI
 		UIBatchDrawer();
 
 		/**
-		* Draws the batches of a frame built by UIBatchBuilder
-		* @param p_driver
-		* @param p_pso Pipeline state for UI (blending on, depth and culling off). Scissor test is forced on
+		* Uploads the frame and calls p_drawBatch once per batch, in draw order
 		* @param p_frame Frame built by UIBatchBuilder for a canvas of p_canvasSize
 		* @param p_canvasSize Size of the canvas used to build the frame
 		* @param p_viewportSize Size of the target framebuffer in pixels
-		* @param p_bindTexture Callable invoked with the texture key of each batch before its draw
+		* @param p_drawBatch Callable invoked as p_drawBatch(const UIBatch&, const UIScissorBox&)
 		*/
-		template<typename TBindTexture>
+		template<typename TDrawBatch>
 		void Draw(
-			OvRendering::Context::Driver& p_driver,
-			OvRendering::Data::PipelineState p_pso,
 			const UIBatchBuilder& p_frame,
 			const OvMaths::FVector2& p_canvasSize,
 			const OvMaths::FVector2& p_viewportSize,
-			TBindTexture&& p_bindTexture
+			TDrawBatch&& p_drawBatch
 		)
 		{
 			const auto& vertices = p_frame.Vertices();
@@ -62,30 +66,29 @@ namespace OvCore::UI
 			BuildIndices(quadCount);
 			m_mesh.Upload(vertices.data(), static_cast<uint32_t>(vertices.size()), m_indices.data(), static_cast<uint32_t>(m_indices.size()));
 
-			p_pso.scissorTest = true;
-
 			const float scaleX = p_viewportSize.x / p_canvasSize.x;
 			const float scaleY = p_viewportSize.y / p_canvasSize.y;
+			const UIScissorBox fullViewport{ 0, 0, static_cast<uint32_t>(p_viewportSize.x), static_cast<uint32_t>(p_viewportSize.y) };
 
 			for (const UIBatch& batch : p_frame.Batches())
 			{
+				UIScissorBox scissor = fullViewport;
 				if (batch.hasClip)
 				{
-					const int32_t x = static_cast<int32_t>(batch.clip.min.x * scaleX);
-					const int32_t y = static_cast<int32_t>(batch.clip.min.y * scaleY);
-					const uint32_t w = static_cast<uint32_t>(batch.clip.size.x * scaleX + 0.5f);
-					const uint32_t h = static_cast<uint32_t>(batch.clip.size.y * scaleY + 0.5f);
-					p_driver.SetScissor(x, y, w, h);
-				}
-				else
-				{
-					p_driver.SetScissor(0, 0, static_cast<uint32_t>(p_viewportSize.x), static_cast<uint32_t>(p_viewportSize.y));
+					scissor.x = static_cast<int32_t>(batch.clip.min.x * scaleX);
+					scissor.y = static_cast<int32_t>(batch.clip.min.y * scaleY);
+					scissor.width = static_cast<uint32_t>(batch.clip.size.x * scaleX + 0.5f);
+					scissor.height = static_cast<uint32_t>(batch.clip.size.y * scaleY + 0.5f);
 				}
 
-				p_bindTexture(batch.textureKey);
-				p_driver.DrawRange(p_pso, m_mesh, batch.firstIndex, batch.indexCount);
+				p_drawBatch(batch, scissor);
 			}
 		}
+
+		/**
+		* Returns the GPU mesh holding the vertices and indices of the last uploaded frame
+		*/
+		OvRendering::Resources::DynamicMesh& GetMesh();
 
 	private:
 		/**

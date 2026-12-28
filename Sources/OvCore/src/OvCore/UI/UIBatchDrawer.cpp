@@ -21,6 +21,11 @@ OvCore::UI::UIBatchDrawer::UIBatchDrawer() :
 {
 }
 
+OvRendering::Resources::DynamicMesh& OvCore::UI::UIBatchDrawer::GetMesh()
+{
+	return m_mesh;
+}
+
 void OvCore::UI::UIBatchDrawer::BuildIndices(uint32_t p_quadCount)
 {
 	// clear() keeps the capacity, so only the first frame (or a larger one) allocates

@@ -2,7 +2,7 @@
 * @project: Overload
 * @licence: MIT
 *
-* Smoke test for the Phase 1 runtime UI foundation: CCanvas and CRectTransform.
+* Smoke test for the runtime UI foundation: CCanvas, CRectTransform, CUIImage and canvas frame collection.
 * Exercises canvas scaling across resolutions, anchored/nested layout, multiple canvases with
 * sorting order, the resolve cache, serialization round-trips, loading of scenes without UI data,
 * and safe removal of a canvas that still has child rectangles.
@@ -26,6 +26,9 @@
 #include <OvCore/ECS/Actor.h>
 #include <OvCore/ECS/Components/CCanvas.h>
 #include <OvCore/ECS/Components/CRectTransform.h>
+#include <OvCore/ECS/Components/CUIImage.h>
+#include <OvCore/UI/UIBatch.h>
+#include <OvCore/UI/UICanvasCollector.h>
 
 using namespace OvCore::ECS;
 using namespace OvCore::ECS::Components;
@@ -291,6 +294,70 @@ static void TestSafeRemoval()
 	CHECK(NearV(childRect.GetResolvedRect().size, V2(0.0f, 0.0f)));
 }
 
+static void TestCanvasFrameCollection()
+{
+	OvCore::SceneSystem::Scene scene;
+	Actor& canvasActor = scene.CreateActor("Canvas");
+	auto& canvas = canvasActor.AddComponent<CCanvas>();
+	canvas.SetReferenceResolution({ 800.0f, 600.0f });
+	canvas.SetMatchWidthOrHeight(0.0f);
+	canvas.SetScreenSize({ 800.0f, 600.0f });
+	auto& canvasRect = canvasActor.AddComponent<CRectTransform>();
+	StretchWithMargin(canvasRect, 0.0f);
+
+	// Centered 100x50 image: x in [350, 450], y in [275, 325] of an 800x600 canvas
+	Actor& image = scene.CreateActor("Image");
+	image.SetParent(canvasActor);
+	auto& imageRect = image.AddComponent<CRectTransform>();
+	imageRect.SetAnchorMin({ 0.5f, 0.5f });
+	imageRect.SetAnchorMax({ 0.5f, 0.5f });
+	imageRect.SetSizeDelta({ 100.0f, 50.0f });
+	auto& redImage = image.AddComponent<CUIImage>();
+	redImage.SetColor({ 1.0f, 0.0f, 0.0f, 1.0f });
+
+	// Panel stretched with margin 20, with a stretched image inside it (nested transform)
+	Actor& panel = scene.CreateActor("Panel");
+	panel.SetParent(canvasActor);
+	StretchWithMargin(panel.AddComponent<CRectTransform>(), 20.0f);
+	Actor& inner = scene.CreateActor("Inner");
+	inner.SetParent(panel);
+	StretchWithMargin(inner.AddComponent<CRectTransform>(), 0.0f);
+	inner.AddComponent<CUIImage>().SetColor({ 0.0f, 0.0f, 1.0f, 1.0f });
+
+	OvCore::UI::UIBatchBuilder frame;
+	OvCore::UI::BuildCanvasFrame(canvasActor, frame);
+	CHECK(frame.QuadCount() == 2);
+	CHECK(frame.Vertices().size() == 8);
+	CHECK(frame.Batches().size() == 1 && frame.Batches()[0].indexCount == 12);
+
+	const auto& v = frame.Vertices();
+	// First quad: the centered image (traversal order = child order)
+	CHECK(Near(v[0].x, -0.125f) && Near(v[0].y, -50.0f / 600.0f));
+	CHECK(Near(v[2].x, 0.125f) && Near(v[2].y, 50.0f / 600.0f));
+	CHECK(v[0].color == 0xFF0000FFu); // opaque red, R in the lowest byte
+	// Second quad: the nested image covers the panel [20, 780] x [20, 580]
+	CHECK(Near(v[4].x, 20.0f / 800.0f * 2.0f - 1.0f) && Near(v[4].y, 20.0f / 600.0f * 2.0f - 1.0f));
+	CHECK(Near(v[6].x, 780.0f / 800.0f * 2.0f - 1.0f) && Near(v[6].y, 580.0f / 600.0f * 2.0f - 1.0f));
+	CHECK(v[4].color == 0xFFFF0000u); // opaque blue
+
+	// Inactive images are skipped
+	image.SetActive(false);
+	OvCore::UI::BuildCanvasFrame(canvasActor, frame);
+	CHECK(frame.QuadCount() == 1);
+
+	// Deactivating an ancestor hides the whole subtree, including active images
+	image.SetActive(true);
+	panel.SetActive(false);
+	OvCore::UI::BuildCanvasFrame(canvasActor, frame);
+	CHECK(frame.QuadCount() == 1);
+	panel.SetActive(true);
+
+	// An actor without a canvas yields an empty frame, never a stale one
+	Actor& plain = scene.CreateActor("Plain");
+	OvCore::UI::BuildCanvasFrame(plain, frame);
+	CHECK(frame.QuadCount() == 0 && frame.Vertices().empty());
+}
+
 int main()
 {
 	TestCanvasScaling();
@@ -300,6 +367,7 @@ int main()
 	TestSerializationRoundTrip();
 	TestLegacySceneWithoutUI();
 	TestSafeRemoval();
+	TestCanvasFrameCollection();
 
 	std::printf("%d/%d checks passed\n", g_checks - g_failures, g_checks);
 	return g_failures == 0 ? 0 : 1;
