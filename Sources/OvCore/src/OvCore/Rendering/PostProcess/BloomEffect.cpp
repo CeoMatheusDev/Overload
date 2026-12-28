@@ -20,6 +20,10 @@
 namespace OvCore::Rendering::PostProcess::BloomConstants
 {
 	constexpr float kFilterRadius = 0.005f;
+	// HDR luminance above which pixels start contributing to bloom (with a
+	// soft knee of threshold * 0.5, see BloomDownsampling.ovfx). Applied on
+	// the first downsampling pass only.
+	constexpr float kBloomThreshold = 1.0f;
 }
 
 namespace
@@ -159,15 +163,19 @@ void OvCore::Rendering::PostProcess::BloomEffect::Draw(
 		m_renderer.Blit(p_pso, p_src, p_dst, m_downsamplingMaterial, DEFAULT & ~RESIZE_DST_TO_MATCH_SRC);
 	};
 
-	// First downsample pass, using karis average filter
+	// First downsample pass, using karis average filter and the soft luminance
+	// threshold, so only bright HDR values feed into the bloom chain.
 	m_downsamplingMaterial.SetFeatures({ "KARIS_AVERAGE" });
+	m_downsamplingMaterial.SetProperty("_Threshold", BloomConstants::kBloomThreshold, true);
 	downsamplingPass(m_bloomOutputBuffer, bloomMips[0].target, {
 		static_cast<float>(refX),
 		static_cast<float>(refY)
 	});
 
-	// Subsequent downsample passes don't need the karis average filter
+	// Subsequent downsample passes don't need the karis average filter nor
+	// the threshold (the signal is already thresholded).
 	m_downsamplingMaterial.SetFeatures({});
+	m_downsamplingMaterial.SetProperty("_Threshold", 0.0f, true);
 
 	// Downsample the remaining passes (passCount - 1)
 	for (uint32_t i = 1; i < passCount; ++i)

@@ -131,12 +131,78 @@ mat3 ConstructTBN(mat4 model, vec3 normal, vec3 tangent, vec3 bitangent)
 }
 
 
+// Exact sRGB electro-optical transfer functions (IEC 61966-2-1), used instead
+// of the pow(2.2) / pow(1/2.2) approximations: mid-tones and dark colors map
+// significantly more accurately, which matters for albedo/emissive decoding
+// and for the final gamma encoding.
+vec3 SRGBToLinear(vec3 color)
+{
+    const vec3 low = color / 12.92;
+    const vec3 high = pow((color + 0.055) / 1.055, vec3(2.4));
+    return mix(low, high, step(vec3(0.04045), color));
+}
+
+vec3 LinearToSRGB(vec3 color)
+{
+    color = max(color, vec3(0.0));
+    const vec3 low = color * 12.92;
+    const vec3 high = 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055;
+    return mix(low, high, step(vec3(0.0031308), color));
+}
+
+// ACES filmic fit (Narkowicz), mirroring the post-process tonemapping path so
+// elements rendered without post-processing still match the final look.
+vec3 ACESFittedToneMapping(vec3 color)
+{
+    const float a = 2.51;
+    const float b = 0.03;
+    const float c = 2.43;
+    const float d = 0.59;
+    const float e = 0.14;
+    return clamp((color * (a * color + b)) / (color * (c * color + d) + e), 0.0, 1.0);
+}
+
+vec3 ComputeTangentSpaceNormal(sampler2D normalMap, vec2 texCoords)
+{
+    return normalize(texture(normalMap, texCoords).rgb * 2.0 - 1.0);
+}
+
 vec3 ComputeNormal(vec2 texCoords, vec3 normal, sampler2D normalMap, mat3 TBN)
 {
-    normal = texture(normalMap, texCoords).rgb;
-    normal = normalize(normal * 2.0 - 1.0);
-    normal = normalize(TBN * normal);
-    return normal;
+    const vec3 tangentNormal = ComputeTangentSpaceNormal(normalMap, texCoords);
+    return normalize(TBN * tangentNormal);
+}
+
+// Normal mapping through a per-pixel cotangent frame derived from screen-space
+// derivatives of the world position and UVs (Mikkelsen's perturbNormal2Arb
+// approach). Unlike the vertex-tangent TBN above, this stays correct under
+// non-uniform scaling and for meshes that carry no usable tangent attribute.
+vec3 ComputeNormal(vec2 texCoords, vec3 normal, sampler2D normalMap, mat3 TBN, vec3 fragPos)
+{
+    const vec3 tangentNormal = ComputeTangentSpaceNormal(normalMap, texCoords);
+    const vec3 N = normalize(normal);
+
+    const vec3 dp1 = dFdx(fragPos);
+    const vec3 dp2 = dFdy(fragPos);
+    const vec2 duv1 = dFdx(texCoords);
+    const vec2 duv2 = dFdy(texCoords);
+
+    const vec3 dp2perp = cross(dp2, N);
+    const vec3 dp1perp = cross(N, dp1);
+    const vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    const vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+
+    const float frameScale = max(dot(T, T), dot(B, B));
+    if (frameScale < 1e-12)
+    {
+        // Degenerate UV derivatives (e.g. constant UVs): fall back to the
+        // vertex tangent frame.
+        return normalize(TBN * tangentNormal);
+    }
+
+    const float invScale = inversesqrt(frameScale);
+    const mat3 cotangentFrame = mat3(T * invScale, B * invScale, N);
+    return normalize(cotangentFrame * tangentNormal);
 }
 
 // [Deprecated] Kept for backward compatibility. Prefer using `ComputeNormal()` without the `enableNormalMapping` parameter,

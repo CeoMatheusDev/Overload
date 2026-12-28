@@ -189,7 +189,7 @@ void main()
     }
 
 #if defined(NORMAL_MAPPING)
-    const vec3 normal = ComputeNormal(texCoords, fs_in.Normal, u_NormalMap, fs_in.TBN);
+    const vec3 normal = ComputeNormal(texCoords, fs_in.Normal, u_NormalMap, fs_in.TBN, fs_in.FragPos);
 #else
     const vec3 normal = normalize(fs_in.Normal);
 #endif
@@ -221,21 +221,25 @@ void main()
         u_RefractionIndex
     );
 
-    // Simple built-in tonemapping (Reinhard) and gamma correction for elements
-    // not affected by post-processing (e.g. debug, UI, etc.), but still aiming
-    // to approximate the final PBR look.
+    // Emissive maps are authored in sRGB: decode them to linear HDR and add
+    // them to the lit result *before* any tonemapping/gamma fallback, so
+    // emissive surfaces tonemap consistently with lit ones (previously the
+    // raw texture was added after gamma, making emissives look washed out).
+    const vec3 emissive = SRGBToLinear(texture(u_EmissiveMap, texCoords).rgb) * u_EmissiveColor * u_EmissiveIntensity;
+    pbr += emissive;
+
+    // Simple built-in tonemapping (ACES filmic fit) and gamma correction for elements
+    // not affected by post-processing (e.g. debug, UI, etc.), mirroring the
+    // post-process tonemapping path so both views match.
     if (u_BuiltInToneMapping)
     {
-        pbr = pbr / (pbr + vec3(1.0));
+        pbr = ACESFittedToneMapping(pbr);
     }
 
     if (u_BuiltInGammaCorrection)
     {
-        pbr = pow(pbr, vec3(1.0 / 2.2));
+        pbr = LinearToSRGB(pbr);
     }
-
-    const vec3 emissive = texture(u_EmissiveMap, texCoords).rgb * u_EmissiveColor * u_EmissiveIntensity;
-    pbr += emissive;
 
     FRAGMENT_COLOR = vec4(pbr, albedo.a);
 #endif

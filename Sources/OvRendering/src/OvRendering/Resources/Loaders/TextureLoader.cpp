@@ -4,16 +4,41 @@
 * @licence: MIT
 */
 
+#include <algorithm>
 #include <array>
 #include <memory>
 
 #include <OvDebug/Logger.h>
+#include <baregl/detail/glad/glad.h>
 #include <OvRendering/Data/Image.h>
 #include <OvRendering/Resources/Loaders/TextureLoader.h>
 #include <OvTools/Utils/PathParser.h>
 
 namespace
 {
+	// GL_TEXTURE_MAX_ANISOTROPY_EXT: not exposed by the glad headers, and core
+	// since OpenGL 4.6. Querying the supported maximum first keeps this a
+	// no-op on drivers/contexts without anisotropic filtering support.
+	constexpr int32_t kMaxAnisotropyParam = 0x84FE;
+
+	void ApplyAnisotropicFiltering(baregl::Texture& p_texture, int32_t p_desiredSamples)
+	{
+		static const int32_t kMaxSupportedAnisotropy = [] {
+			int32_t maxAniso = 0;
+			if (glad_glGetIntegerv)
+			{
+				glGetIntegerv(kMaxAnisotropyParam, &maxAniso);
+			}
+			return maxAniso;
+		}();
+
+		if (glad_glTextureParameterf && kMaxSupportedAnisotropy > 1)
+		{
+			const auto samples = std::min(p_desiredSamples, kMaxSupportedAnisotropy);
+			glTextureParameterf(p_texture.GetID(), kMaxAnisotropyParam, static_cast<GLfloat>(samples));
+		}
+	}
+
 	void PrepareTexture(
 		baregl::Texture& p_texture,
 		const void* p_data,
@@ -45,6 +70,15 @@ namespace
 		if (p_generateMipmap)
 		{
 			p_texture.GenerateMipmaps();
+		}
+
+		// Anisotropic filtering dramatically reduces texture shimmering and
+		// blurring at grazing viewing angles (floors, roads, walls seen from
+		// a low camera). It is a pure sampling improvement, so it is safe to
+		// enable for every texture kind (color, data maps and HDR alike).
+		if (p_generateMipmap && p_width > 1 && p_height > 1)
+		{
+			ApplyAnisotropicFiltering(p_texture, 16);
 		}
 	}
 }

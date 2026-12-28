@@ -154,8 +154,7 @@ LightContribution CalculateDirectionalLightContribution(DirectionalLight light, 
     // Apply shadow if enabled
     if (light.hasShadow)
     {
-        vec4 fragPosLightSpace = lightSpaceMatrix * vec4(fragPos, 1.0);
-        float shadow = CalculateShadow(fragPosLightSpace, shadowMap, N, light.direction);
+        float shadow = CalculateShadow(fragPos, N, light.direction, lightSpaceMatrix, shadowMap);
         lightCoeff *= (1.0 - shadow);
     }
     

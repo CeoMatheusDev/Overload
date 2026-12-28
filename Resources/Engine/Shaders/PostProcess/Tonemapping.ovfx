@@ -32,8 +32,12 @@ float luminance(vec3 v)
 
 vec3 applyGammaCorrection(vec3 color)
 {
-    const float gamma = 2.2;
-    return pow(color, vec3(1.0 / gamma));
+    // Exact sRGB electro-optical transfer function (IEC 61966-2-1) instead of
+    // the pow(1/2.2) approximation: dark tones encode more accurately.
+    color = max(color, vec3(0.0));
+    const vec3 low = color * 12.92;
+    const vec3 high = 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055;
+    return mix(low, high, step(vec3(0.0031308), color));
 }
 
 vec3 neutral(vec3 color)
