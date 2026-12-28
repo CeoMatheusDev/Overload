@@ -78,6 +78,14 @@ namespace OvCore::Rendering
 		using DrawableMap = std::multimap<DrawOrder<OrderingMode, BatchMaterial>, OvRendering::Entities::Drawable>;
 
 		/**
+		* Per-frame data for the runtime UI pass.
+		*/
+		struct UIFrameDescriptor
+		{
+			OvMaths::FVector2 viewportSize; // Size in pixels of the frame being rendered
+		};
+
+		/**
 		* Input data for the scene renderer.
 		*/
 		struct SceneDescriptor

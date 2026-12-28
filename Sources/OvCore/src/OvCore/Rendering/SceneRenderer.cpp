@@ -18,6 +18,9 @@
 #include <OvCore/Rendering/ReflectionRenderFeature.h>
 #include <OvCore/Rendering/ReflectionRenderPass.h>
 #include <OvCore/Rendering/SceneRenderer.h>
+#include <OvCore/ECS/Components/CCanvas.h>
+#include <OvCore/UI/UIBatchDrawer.h>
+#include <OvCore/UI/UICanvasCollector.h>
 #include <OvCore/Rendering/ShadowRenderFeature.h>
 #include <OvCore/Rendering/ShadowRenderPass.h>
 #include <OvCore/Rendering/SkinningDrawableDescriptor.h>
@@ -113,7 +116,9 @@ namespace
 	{
 	public:
 		UIRenderPass(OvRendering::Core::CompositeRenderer& p_renderer, bool p_stencilWrite = false) :
-			SceneRenderPass(p_renderer, p_stencilWrite) {
+			SceneRenderPass(p_renderer, p_stencilWrite)
+		{
+			m_canvasMaterial.SetShader(OVSERVICE(OvCore::ResourceManagement::ShaderManager)[":Shaders\\UI\\UI.ovfx"]);
 		}
 
 	protected:
@@ -130,7 +135,85 @@ namespace
 			{
 				m_renderer.DrawEntity(p_pso, drawable);
 			}
+
+			DrawOverlayCanvases(p_pso);
 		}
+
+	private:
+		/**
+		* Draws the screen space overlay canvases of the scene, in sorting order
+		*/
+		void DrawOverlayCanvases(OvRendering::Data::PipelineState p_pso)
+		{
+			const auto& sceneDescriptor = m_renderer.GetDescriptor<SceneRenderer::SceneDescriptor>();
+			const auto& uiFrame = m_renderer.GetDescriptor<SceneRenderer::UIFrameDescriptor>();
+			const OvMaths::FVector2& viewport = uiFrame.viewportSize;
+
+			if (viewport.x <= 0.0f || viewport.y <= 0.0f)
+			{
+				return;
+			}
+
+			m_canvases.clear();
+
+			for (auto* actor : sceneDescriptor.scene.GetActors())
+			{
+				if (!actor->IsActive())
+				{
+					continue;
+				}
+
+				if (auto* canvas = actor->GetComponent<OvCore::ECS::Components::CCanvas>();
+					canvas && canvas->GetRenderMode() == OvCore::ECS::Components::CCanvas::ERenderMode::SCREEN_SPACE_OVERLAY)
+				{
+					canvas->SetScreenSize(viewport);
+					m_canvases.push_back(actor);
+				}
+			}
+
+			std::stable_sort(m_canvases.begin(), m_canvases.end(), [](OvCore::ECS::Actor* p_lhs, OvCore::ECS::Actor* p_rhs)
+			{
+				return p_lhs->GetComponent<OvCore::ECS::Components::CCanvas>()->GetSortingOrder()
+					< p_rhs->GetComponent<OvCore::ECS::Components::CCanvas>()->GetSortingOrder();
+			});
+
+			// Overlay UI is always drawn on top of the scene, without depth test
+			OvRendering::Entities::Drawable drawable;
+			drawable.mesh = m_uiDrawer.GetMesh();
+			drawable.material = m_canvasMaterial;
+			drawable.stateMask.depthWriting = false;
+			drawable.stateMask.colorWriting = true;
+			drawable.stateMask.blendable = true;
+			drawable.stateMask.depthTest = false;
+			drawable.stateMask.backfaceCulling = false;
+			drawable.stateMask.frontfaceCulling = false;
+
+			for (auto* actor : m_canvases)
+			{
+				const auto* canvas = actor->GetComponent<OvCore::ECS::Components::CCanvas>();
+
+				OvCore::UI::BuildCanvasFrame(*actor, m_uiFrame);
+
+				m_uiDrawer.Draw(m_uiFrame, canvas->GetCanvasSize(), viewport, [&](const OvCore::UI::UIBatch& p_batch, const OvCore::UI::UIScissorBox& p_scissor)
+				{
+					m_renderer.SetScissor(p_scissor.x, p_scissor.y, p_scissor.width, p_scissor.height);
+
+					// Texture identity is the Texture pointer itself (see UICanvasCollector); 0 means untextured
+					m_canvasMaterial.SetProperty("_UITexture", reinterpret_cast<OvRendering::Resources::Texture*>(p_batch.textureKey));
+					m_canvasMaterial.SetProperty("_UIUseTexture", p_batch.textureKey != 0);
+
+					OvRendering::Data::PipelineState pso = p_pso;
+					pso.scissorTest = true;
+
+					m_renderer.DrawEntityRange(pso, drawable, p_batch.firstIndex, p_batch.indexCount);
+				});
+			}
+		}
+
+		OvRendering::Data::Material m_canvasMaterial;
+		OvCore::UI::UIBatchBuilder m_uiFrame;
+		OvCore::UI::UIBatchDrawer m_uiDrawer;
+		std::vector<OvCore::ECS::Actor*> m_canvases;
 	};
 
 	OvRendering::Features::LightingRenderFeature::LightSet FindActiveLights(const OvCore::SceneSystem::Scene& p_scene)
@@ -200,6 +283,10 @@ void OvCore::Rendering::SceneRenderer::BeginFrame(const OvRendering::Data::Frame
 	OVASSERT(HasDescriptor<SceneDescriptor>(), "Cannot find SceneDescriptor attached to this renderer");
 
 	auto& sceneDescriptor = GetDescriptor<SceneDescriptor>();
+
+	AddDescriptor<UIFrameDescriptor>({
+		OvMaths::FVector2{ static_cast<float>(p_frameDescriptor.renderWidth), static_cast<float>(p_frameDescriptor.renderHeight) }
+	});
 
 	const bool frustumLightCulling = p_frameDescriptor.camera.value().HasFrustumLightCulling();
 
